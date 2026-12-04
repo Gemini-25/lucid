@@ -118,6 +118,30 @@ describe('꿈 일기 (HashRouter)', () => {
     expect(errors).not.toHaveBeenCalled()
   })
 
+  it('검색해서 꿈을 열어 보고 돌아오면 검색어와 필터가 그대로 남아 있다', async () => {
+    const user = userEvent.setup()
+    seedDream({ title: '바다 수영', content: '파도가 높았다', lucid: true })
+    seedDream({ title: '바다 낚시', content: '배를 탔다' })
+    seedDream({ title: '학교 복도', content: '시험을 봤다' })
+    renderHashApp('/journal')
+
+    await user.type(await screen.findByTestId('journal-search'), '바다')
+    const lucidFilter = (): HTMLElement =>
+      within(screen.getByRole('group', { name: '꿈 종류' })).getByRole('button', { name: '자각몽' })
+    await user.click(lucidFilter())
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
+
+    await user.click(screen.getByTestId('dream-card'))
+    await screen.findByTestId('dream-detail')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    expect(screen.getByTestId('journal-search')).toHaveValue('바다')
+    expect(lucidFilter()).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
+    expect(screen.getByTestId('journal-summary')).toHaveTextContent('검색 결과 1개')
+  })
+
   it('새 기록을 쓰다 버리면 이전 화면으로 돌아가고 임시 저장도 남지 않는다', async () => {
     const user = userEvent.setup()
     renderHashApp('/journal')

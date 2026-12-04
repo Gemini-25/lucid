@@ -171,3 +171,41 @@ test('수면 모드에서 꿈을 메모하면 저장 뒤 수면 화면으로 돌
   expect(dreams?.map((d) => d.content).sort()).toEqual(['WBTB 중에 떠올린 장면', '새벽에 잠깐 깼을 때 적은 꿈'])
   expect(errors).toEqual([])
 })
+
+test('WBTB 를 다녀온 뒤에도 수면 모드의 뒤로 가기는 한 번에 수면 탭으로 나간다', async ({ page }) => {
+  const errors = collectErrors(page)
+  await seed(page)
+  await page.goto('/#/sleep')
+  await page.getByTestId('sleep-start').click()
+  await expect(page.getByTestId('sleep-active')).toBeVisible()
+
+  // WBTB 화면의 뒤로 → 수면 모드, 수면 모드의 뒤로 → 수면 탭
+  await page.getByTestId('sleep-woke').click()
+  await page.getByTestId('confirm-dialog').getByRole('button').last().click()
+  await expect(page.getByTestId('wbtb-screen')).toBeVisible()
+  await page.getByRole('button', { name: '뒤로' }).click()
+  await expect(page.getByTestId('sleep-active')).toBeVisible()
+  await page.getByRole('button', { name: '뒤로' }).click()
+  await expect(page.getByTestId('sleep-screen')).toBeVisible()
+  expect(new URL(page.url()).hash).toBe('#/sleep')
+
+  // 다시 들어가 '그냥 다시 자기' 로 돌아온 뒤: 뒤로 한 번이면 나가고, 다시 잠든 기록은 그대로
+  await page.getByTestId('sleep-open-active').click()
+  await expect(page.getByTestId('sleep-active')).toBeVisible()
+  await page.getByTestId('sleep-woke').click()
+  await expect(page.getByTestId('wbtb-screen')).toBeVisible()
+  await page.getByTestId('wbtb-back-to-sleep').click()
+  await expect(page.getByTestId('sleep-active')).toBeVisible()
+  await expect
+    .poll(async () => (await readStored<StoredSession>(page, 'lucid.active.v1'))?.backToSleepAt ?? null)
+    .not.toBeNull()
+  const before = await readStored<StoredSession>(page, 'lucid.active.v1')
+
+  await page.getByRole('button', { name: '뒤로' }).click()
+  await expect(page.getByTestId('sleep-screen')).toBeVisible()
+  await expect(page.getByTestId('wbtb-screen')).toHaveCount(0)
+  // 저장이 한 박자 늦게 일어나더라도 달라진 것이 없어야 합니다.
+  await page.waitForTimeout(600)
+  expect(await readStored<StoredSession>(page, 'lucid.active.v1')).toEqual(before)
+  expect(errors).toEqual([])
+})

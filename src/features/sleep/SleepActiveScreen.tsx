@@ -47,7 +47,7 @@ function ActiveContent({ session }: { session: SleepSession }) {
   else if (alarmsBlocked) hint = ALARMS_BLOCKED_TEXT
 
   return (
-    <Screen title="수면 모드" back noTabBar testId="sleep-active" className="sleep-dim">
+    <Screen title="수면 모드" back="/sleep" noTabBar testId="sleep-active" className="sleep-dim">
       <div className="fill-center">
         <IconMoon className="sleep-active-moon" />
         <div className="big-clock" data-testid="sleep-clock">

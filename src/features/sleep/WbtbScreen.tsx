@@ -93,7 +93,7 @@ function WbtbContent({ session }: { session: SleepSession }) {
   return (
     <Screen
       title="WBTB"
-      back
+      back="/sleep/active"
       noTabBar
       testId="wbtb-screen"
       footer={

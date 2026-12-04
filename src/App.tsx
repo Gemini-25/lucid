@@ -17,7 +17,8 @@ import {
 import { MorningScreen, SleepActiveScreen, SleepScreen, WbtbScreen } from './features/sleep/SleepScreen'
 import { playCue, playSound } from './lib/audio'
 import { onNotificationAction, onNotificationReceived, type NotifKind } from './lib/notifications'
-import { isNative, minimizeApp } from './lib/platform'
+import { handleHardwareBack } from './lib/hardwareBack'
+import { isNative } from './lib/platform'
 import { getState, useStore } from './lib/store'
 
 const TABS = [
@@ -87,29 +88,7 @@ function useAppEvents(): void {
     if (!isNative) return
     let remove: (() => void) | null = null
     let cancelled = false
-    CapApp.addListener('backButton', () => {
-      // 1) 열려 있는 모달 닫기
-      if (document.querySelector('.modal-backdrop')) {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-        return
-      }
-      const path = window.location.hash.replace(/^#/, '').split('?')[0] || '/'
-      // 2) 탭 화면: 홈이 아니면 홈으로, 홈이면 앱을 내려놓기
-      if (TAB_PATHS.includes(path) || path === '/onboarding') {
-        if (path === '/' || path === '/onboarding') void minimizeApp()
-        else navigate('/', { replace: true })
-        return
-      }
-      // 3) 그 밖의 화면: 화면 왼쪽 위의 뒤로 버튼과 똑같이 동작하게 합니다.
-      //    (꿈 수정 화면의 "작성 중인 내용을 버릴까요?" 확인처럼 화면마다 다른 동작을 그대로 살립니다)
-      const backButton = document.querySelector<HTMLButtonElement>('.screen-header .icon-btn[aria-label="뒤로"]')
-      if (backButton) {
-        backButton.click()
-        return
-      }
-      if (window.history.length > 1) navigate(-1)
-      else navigate('/', { replace: true })
-    })
+    CapApp.addListener('backButton', () => handleHardwareBack(navigate, TAB_PATHS))
       .then((handle) => {
         if (cancelled) void handle.remove()
         else remove = () => void handle.remove()

@@ -290,8 +290,11 @@ describe('SleepScreen · 계획 편집', () => {
   it('잠들기 전 확인 목록을 보여 줘요', () => {
     renderAt('/sleep')
     const list = within(screen.getByTestId('sleep-checklist'))
-    expect(list.getAllByRole('listitem')).toHaveLength(5)
+    expect(list.getAllByRole('listitem')).toHaveLength(7)
     expect(list.getByText(/방해 금지 모드에서도 알람은 허용/)).toBeInTheDocument()
+    // 워치가 휴대폰 알람 소리를 끄는 경우와, 밤사이 다시 시작되면 알람이 울리지 않는 경우를 알려 줘요
+    expect(list.getByText(/스마트워치를 차고 잔다면/)).toBeInTheDocument()
+    expect(list.getByText(/자동 다시 시작/)).toBeInTheDocument()
   })
 
   it('신호 훈련 후 시작은 훈련 화면으로 가요', async () => {
@@ -926,6 +929,31 @@ describe('WbtbScreen', () => {
     expect(screen.getByTestId('morning-duration')).toHaveTextContent('9시간')
     expect(getState().activeSession).toBeNull()
     expect(getState().sessions).toHaveLength(1)
+  })
+
+  it('WBTB 를 다녀온 뒤에도 뒤로 한 번이면 수면 탭으로 나가고, 깬 기록은 그대로예요', async () => {
+    seedActive({ startedAt: NOW - 300 * MINUTE })
+    const user = userEvent.setup()
+    renderAt('/sleep/wbtb')
+    await clickWhenArmed(user, screen.getByTestId('wbtb-back-to-sleep'))
+    expect(screen.getByTestId('sleep-active')).toBeInTheDocument()
+    const before = getState().activeSession
+
+    // 예전에는 기록(history)에 남은 WBTB 화면으로 되돌아가서, 깬 시각을 다시 쓰고 backToSleepAt 을 지웠어요.
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('sleep-screen')).toBeInTheDocument()
+    expect(screen.queryByTestId('wbtb-screen')).not.toBeInTheDocument()
+    expect(getState().activeSession).toEqual(before)
+  })
+
+  it('WBTB 화면의 뒤로는 언제나 수면 모드로 가요', async () => {
+    seedActive({ startedAt: NOW - 300 * MINUTE })
+    const user = userEvent.setup()
+    renderAt('/sleep/wbtb')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('sleep-active')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('sleep-screen')).toBeInTheDocument()
   })
 
   it("'그냥 다시 자기'는 backToSleepAt 을 기록하고 수면 모드로 돌아가요", async () => {

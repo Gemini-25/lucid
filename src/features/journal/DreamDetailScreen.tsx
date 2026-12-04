@@ -17,7 +17,7 @@ import {
 import { formatDate, formatTime } from '../../lib/dates'
 import { actions, useStore } from '../../lib/store'
 import { MOOD_EMOJI, MOOD_LABEL, TECHNIQUE_LABEL } from '../../lib/types'
-import { FROM_DETAIL_STATE, UNTITLED, dreamEditPath } from './journal-utils'
+import { BACK_TO_LIST, FROM_DETAIL_STATE, UNTITLED, dreamEditPath } from './journal-utils'
 import './journal.css'
 
 function formatStamp(ts: number): string {
@@ -34,23 +34,27 @@ export function DreamDetailScreen() {
   const [deleted, setDeleted] = useState(false)
 
   const dream = id === undefined ? undefined : dreams.find((d) => d.id === id)
+  /** 목록으로 돌아가기. 목록은 보던 검색어와 위치를 되살립니다. */
+  const backToList = (): void => {
+    navigate('/journal', BACK_TO_LIST)
+  }
 
   if (!dream) {
     if (deleted) {
       return (
-        <Screen title="꿈 일기" back="/journal" noTabBar testId="dream-detail">
+        <Screen title="꿈 일기" back={backToList} noTabBar testId="dream-detail">
           <div />
         </Screen>
       )
     }
     return (
-      <Screen title="꿈 일기" back="/journal" noTabBar testId="dream-detail">
+      <Screen title="꿈 일기" back={backToList} noTabBar testId="dream-detail">
         <div data-testid="journal-not-found">
           <EmptyState
             emoji="🌫️"
             title="기록을 찾을 수 없어요"
             description="이미 삭제했거나 주소가 잘못된 것 같아요."
-            action={<Button onClick={() => navigate('/journal', { replace: true })}>꿈 일기로 돌아가기</Button>}
+            action={<Button onClick={backToList}>꿈 일기로 돌아가기</Button>}
           />
         </div>
       </Screen>
@@ -67,13 +71,13 @@ export function DreamDetailScreen() {
     setDeleted(true)
     actions.deleteDream(dreamId)
     toast('삭제했어요')
-    navigate('/journal', { replace: true })
+    backToList()
   }
 
   return (
     <Screen
       title={formatDate(dream.date, true) || '꿈 일기'}
-      back="/journal"
+      back={backToList}
       noTabBar
       className="journal-detail"
       testId="dream-detail"

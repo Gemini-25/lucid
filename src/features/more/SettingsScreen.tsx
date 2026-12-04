@@ -423,6 +423,10 @@ function PermissionSection({ perm, reload }: { perm: PermissionState; reload: ()
       <p className="tiny faint">
         알람이 울리지 않는다면 휴대폰 설정에서 루시드를 배터리 최적화 대상에서 빼 주세요.
       </p>
+      <p className="tiny faint">
+        스마트워치를 차고 잔다면 워치 앱(Galaxy Wearable 등)의 ‘워치 착용 중 휴대전화 알림 음소거’를 꺼 주세요. 켜져
+        있으면 휴대폰에서 알람 소리가 나지 않아요.
+      </p>
     </Section>
   )
 }
@@ -432,7 +436,10 @@ function PermissionSection({ perm, reload }: { perm: PermissionState; reload: ()
 function AlarmTestSection({ cueVolume }: { cueVolume: CueVolume }) {
   return (
     <Section title="알람 테스트" testId="settings-alarm-test">
-      <p className="small muted">자기 전에 소리 크기를 미리 확인해 보세요. 누르고 5초 뒤에 울려요.</p>
+      <p className="small muted">
+        자기 전에 소리 크기를 미리 확인해 보세요. 누르고 5초 뒤에 울려요. 스마트워치를 차고 잔다면 워치를 찬 채로 해
+        보세요.
+      </p>
       <Button
         variant="secondary"
         data-testid="settings-test-wbtb"

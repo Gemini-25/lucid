@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { IconPlus } from '../../components/icons'
 import { Badge, Button, Card, Chip, EmptyState, Screen, Segmented, Stars } from '../../components/ui'
 import { formatRelativeDate } from '../../lib/dates'
 import { useStore } from '../../lib/store'
+import { recallView, rememberView } from '../../lib/viewMemory'
 import { MOOD_EMOJI, MOOD_LABEL, type DreamEntry } from '../../lib/types'
-import { cardSnippet, cardTitle, dreamPath, matchesTerms, searchTerms } from './journal-utils'
+import { cardSnippet, cardTitle, dreamPath, matchesTerms, searchTerms, shouldRestoreList } from './journal-utils'
 import './journal.css'
 
 export { DreamDetailScreen } from './DreamDetailScreen'
@@ -20,6 +21,17 @@ const FILTER_OPTIONS: ReadonlyArray<{ value: ListFilter; label: string }> = [
 
 /** 한 번에 그리는 카드 수 (기록이 아주 많아도 화면이 버벅이지 않도록) */
 const PAGE_SIZE = 50
+
+/** 꿈 하나를 열어 보고 '뒤로' 돌아왔을 때 되살릴 목록 상태 */
+interface ListMemory {
+  /** 이 목록이 놓여 있던 기록(history) 항목 */
+  key: string
+  query: string
+  filter: ListFilter
+  limit: number
+  scrollTop: number
+}
+const LIST_MEMORY = 'journal-list'
 
 function DreamCard({ dream, onOpen }: { dream: DreamEntry; onOpen: (id: string) => void }) {
   const snippet = cardSnippet(dream)
@@ -53,9 +65,40 @@ function DreamCard({ dream, onOpen }: { dream: DreamEntry; onOpen: (id: string) 
 export function JournalScreen() {
   const { dreams } = useStore()
   const navigate = useNavigate()
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<ListFilter>('all')
-  const [limit, setLimit] = useState(PAGE_SIZE)
+  const location = useLocation()
+  const navigationType = useNavigationType()
+  // 탭을 눌러 새로 들어오면 처음 상태로, 꿈을 열어 보거나 쓰다가 돌아오면 보던 그대로 보여 줍니다.
+  //  - 상세 화면의 '뒤로'·삭제: 목록으로 바꿔 넣으면서 restoreList 표시를 남깁니다.
+  //  - 새 기록을 쓰다 닫은 경우: 기록(history)을 한 칸 되돌려 같은 항목으로 돌아옵니다.
+  const [restored] = useState<ListMemory | null>(() => {
+    const saved = recallView<ListMemory>(LIST_MEMORY)
+    if (saved === undefined) return null
+    const cameBack = shouldRestoreList(location.state) || (navigationType === 'POP' && saved.key === location.key)
+    return cameBack ? saved : null
+  })
+  const [query, setQuery] = useState(restored?.query ?? '')
+  const [filter, setFilter] = useState<ListFilter>(restored?.filter ?? 'all')
+  const [limit, setLimit] = useState(restored?.limit ?? PAGE_SIZE)
+  const scrollTopRef = useRef(restored?.scrollTop ?? 0)
+
+  useLayoutEffect(() => {
+    const body = document.querySelector<HTMLElement>('[data-testid="journal-screen"] .screen-body')
+    if (!body) return
+    if (scrollTopRef.current > 0) body.scrollTop = scrollTopRef.current
+    const onScroll = (): void => {
+      scrollTopRef.current = body.scrollTop
+    }
+    body.addEventListener('scroll', onScroll, { passive: true })
+    return () => body.removeEventListener('scroll', onScroll)
+  }, [])
+
+  useEffect(() => {
+    const key = location.key
+    // 화면을 떠나는 순간의 상태를 남깁니다. (스크롤 위치는 떠날 때의 값이 필요해서 정리 단계에서 저장)
+    return () => {
+      rememberView<ListMemory>(LIST_MEMORY, { key, query, filter, limit, scrollTop: scrollTopRef.current })
+    }
+  }, [location.key, query, filter, limit])
 
   const lucidCount = useMemo(() => dreams.reduce((n, d) => (d.lucid ? n + 1 : n), 0), [dreams])
 

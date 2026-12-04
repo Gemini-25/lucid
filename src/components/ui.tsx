@@ -342,16 +342,19 @@ export function TagInput({
   label: string
 }) {
   const [text, setText] = useState('')
-  const add = (raw: string) => {
+  const full = value.length >= max
+  /** 넣었거나 넣을 필요가 없으면 true. 가득 차서 못 넣었으면 false (적은 글을 지우지 않도록). */
+  const add = (raw: string): boolean => {
     const t = raw.trim().slice(0, 30)
-    if (!t || value.includes(t) || value.length >= max) return
+    if (!t || value.includes(t)) return true
+    if (full) return false
     onChange([...value, t])
+    return true
   }
   const commit = () => {
-    add(text)
-    setText('')
+    if (add(text)) setText('')
   }
-  const rest = suggestions.filter((s) => !value.includes(s))
+  const rest = full ? [] : suggestions.filter((s) => !value.includes(s))
   return (
     <div className="stack-sm">
       {value.length > 0 && (
@@ -377,7 +380,13 @@ export function TagInput({
           placeholder={placeholder}
           maxLength={30}
           enterKeyHint="done"
+          disabled={full}
           onChange={(e) => setText(e.target.value)}
+          // 적어 놓고 '추가' 를 누르지 않은 채 저장하거나 다른 곳을 눌러도 사라지지 않게 합니다.
+          // (앱이 뒤로 가면서 포커스를 잃은 경우는 쓰던 글을 그대로 둡니다)
+          onBlur={() => {
+            if (document.hasFocus()) commit()
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault()
@@ -385,14 +394,27 @@ export function TagInput({
             }
           }}
         />
-        <Button variant="secondary" size="sm" onClick={commit} disabled={!text.trim()}>
+        <Button variant="secondary" size="sm" onClick={commit} disabled={full || !text.trim()}>
           추가
         </Button>
       </div>
+      {full ? (
+        <span className="hint" data-testid="tag-input-full">
+          최대 {max}개까지 넣을 수 있어요. 새로 넣으려면 하나를 지워 주세요.
+        </span>
+      ) : null}
       {rest.length > 0 && (
         <div className="row-wrap">
           {rest.slice(0, 12).map((s) => (
-            <button key={s} type="button" className="chip" aria-pressed={false} onClick={() => add(s)}>
+            <button
+              key={s}
+              type="button"
+              className="chip"
+              aria-pressed={false}
+              // 입력 칸의 포커스를 그대로 둬서, 쓰던 글이 먼저 추가되며 칩 자리가 밀리지 않게 합니다.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => add(s)}
+            >
               + {s}
             </button>
           ))}
@@ -677,6 +699,11 @@ export function toast(text: string): void {
   toastSubscribers.forEach((fn) => fn(item))
 }
 
+/** 긴 안내는 읽을 시간이 더 필요하므로 글자 수에 맞춰 더 오래 보여 줍니다. */
+export function toastLifetimeMs(text: string): number {
+  return Math.min(7000, 2000 + text.length * 70)
+}
+
 /** App 에 한 번만 배치합니다. */
 export function ToastHost() {
   const [items, setItems] = useState<ToastItem[]>([])
@@ -687,7 +714,7 @@ export function ToastHost() {
       const timer = window.setTimeout(() => {
         timers.delete(timer)
         setItems((prev) => prev.filter((x) => x.id !== t.id))
-      }, 2600)
+      }, toastLifetimeMs(t.text))
       timers.add(timer)
     }
     toastSubscribers.add(onToast)

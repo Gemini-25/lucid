@@ -345,11 +345,11 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
             placeholder="예: 하늘을 날아요"
             max={SIGNS_MAX}
           />
-          <span className="hint">
-            {form.dreamSigns.length >= SIGNS_MAX
-              ? `꿈 신호는 ${SIGNS_MAX}개까지 넣을 수 있어요.`
-              : '꿈 신호는 내 꿈에 자주 되풀이되는 이상한 점이에요. 알아 두면 꿈을 알아차리기 쉬워져요.'}
-          </span>
+          {form.dreamSigns.length < SIGNS_MAX ? (
+            <span className="hint">
+              꿈 신호는 내 꿈에 자주 되풀이되는 이상한 점이에요. 알아 두면 꿈을 알아차리기 쉬워져요.
+            </span>
+          ) : null}
         </div>
 
         <div className="field journal-tap" data-testid="editor-tags">
@@ -362,7 +362,6 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
             placeholder="예: 학교, 바다"
             max={TAGS_MAX}
           />
-          {form.tags.length >= TAGS_MAX ? <span className="hint">태그는 {TAGS_MAX}개까지 넣을 수 있어요.</span> : null}
         </div>
 
         <div className="field journal-tap">

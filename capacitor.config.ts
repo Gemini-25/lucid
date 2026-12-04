@@ -8,6 +8,8 @@ const config: CapacitorConfig = {
   backgroundColor: '#0b1026',
   android: {
     backgroundColor: '#0b1026',
+    // 앱 코드(ES2020)가 돌아가는 가장 낮은 WebView. 이보다 낮으면 index.html 의 안내가 대신 보입니다.
+    minWebViewVersion: 80,
   },
   plugins: {
     SystemBars: {

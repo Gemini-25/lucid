@@ -306,3 +306,13 @@ export function shouldReturnAfterSave(state: unknown): boolean {
     typeof state === 'object' && state !== null && (state as { returnAfterSave?: unknown }).returnAfterSave === true
   )
 }
+
+/**
+ * 꿈 상세에서 목록으로 돌아갈 때 쓰는 이동 옵션.
+ * 목록이 보던 검색어·필터·스크롤 위치를 되살리게 합니다. (탭을 눌러 새로 들어올 때는 처음 상태)
+ */
+export const BACK_TO_LIST = { replace: true, state: { restoreList: true } } as const
+
+export function shouldRestoreList(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as { restoreList?: unknown }).restoreList === true
+}

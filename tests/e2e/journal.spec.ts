@@ -89,3 +89,81 @@ test('꿈 일기: 없는 기록 주소는 안내 화면을 보여 준다', async
   await expect(page.getByText('찾을 수 없어요')).toBeVisible()
   expect(errors).toEqual([])
 })
+
+function seedDreams(count: number): unknown[] {
+  const base = new Date(2026, 10, 1, 7, 0, 0).getTime()
+  return Array.from({ length: count }, (_, i) => {
+    const at = base - i * 86_400_000
+    const d = new Date(at)
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    return {
+      id: `seed-${i}`,
+      date,
+      createdAt: at,
+      updatedAt: at,
+      title: i % 10 === 0 ? `바다 꿈 ${i}` : `꿈 ${i}`,
+      content: '내용',
+      lucid: false,
+      vividness: 3,
+      mood: 'neutral',
+      tags: [],
+      dreamSigns: [],
+      techniques: [],
+    }
+  })
+}
+
+test('꿈 일기: 꿈을 열어 보고 돌아오면 검색어와 보던 위치가 그대로다', async ({ page }) => {
+  const errors = collectErrors(page)
+  await seed(page, { dreams: seedDreams(40) })
+  await page.goto('/#/journal')
+  await expect(page.getByTestId('dream-card')).toHaveCount(40)
+
+  // 검색 결과에서 하나를 열었다가 돌아오기
+  await page.getByTestId('journal-search').fill('바다')
+  await expect(page.getByTestId('dream-card')).toHaveCount(4)
+  await page.getByTestId('dream-card').nth(2).click()
+  await expect(page.getByTestId('dream-detail')).toContainText('바다 꿈 20')
+  await page.getByRole('button', { name: '뒤로' }).click()
+  await expect(page.getByTestId('journal-screen')).toBeVisible()
+  await expect(page.getByTestId('journal-search')).toHaveValue('바다')
+  await expect(page.getByTestId('dream-card')).toHaveCount(4)
+
+  // 긴 목록을 내려 보다가 하나를 열었다가 돌아오기
+  await page.getByTestId('journal-search').fill('')
+  await expect(page.getByTestId('dream-card')).toHaveCount(40)
+  const body = page.locator('[data-testid="journal-screen"] .screen-body')
+  await page.getByTestId('dream-card').nth(30).scrollIntoViewIfNeeded()
+  const scrolled = await body.evaluate((el) => el.scrollTop)
+  expect(scrolled).toBeGreaterThan(500)
+  await page.getByTestId('dream-card').nth(30).click()
+  await expect(page.getByTestId('dream-detail')).toContainText('꿈 30')
+  await page.getByRole('button', { name: '뒤로' }).click()
+  await expect(page.getByTestId('journal-screen')).toBeVisible()
+  await expect.poll(async () => Math.abs((await body.evaluate((el) => el.scrollTop)) - scrolled)).toBeLessThan(4)
+
+  // 탭을 다시 눌러 들어오면 처음 상태
+  await page.getByRole('link', { name: '홈' }).click()
+  await page.getByRole('link', { name: '일기' }).click()
+  await expect(page.getByTestId('journal-search')).toHaveValue('')
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(0)
+  expect(errors).toEqual([])
+})
+
+test("꿈 일기: 꿈 신호와 태그를 적고 '추가' 를 누르지 않은 채 저장해도 사라지지 않는다", async ({ page }) => {
+  const errors = collectErrors(page)
+  await seed(page)
+  await page.goto('/#/journal/new')
+  await page.getByTestId('editor-content').fill('복도에서 시계 숫자가 계속 바뀌었다.')
+  await page.getByTestId('editor-signs').getByRole('textbox').fill('숫자가 바뀜')
+  await page.getByTestId('editor-tags').getByRole('textbox').fill('학교')
+  await page.getByTestId('editor-save').click()
+
+  await expect(page.getByTestId('dream-detail')).toBeVisible()
+  await expect(page.getByTestId('dream-detail')).toContainText('숫자가 바뀜')
+  await expect(page.getByTestId('dream-detail')).toContainText('학교')
+  await expect
+    .poll(async () => (await readStored<Array<{ tags: string[]; dreamSigns: string[] }>>(page, 'lucid.dreams.v1'))?.[0])
+    .toMatchObject({ tags: ['학교'], dreamSigns: ['숫자가 바뀜'] })
+  expect(errors).toEqual([])
+})
