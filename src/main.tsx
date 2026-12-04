@@ -1,10 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+// 공용 스타일을 화면별 CSS 보다 먼저 불러야, 화면별 CSS 가 같은 우선순위에서 이깁니다.
+import './styles/app.css'
 import App from './App.tsx'
 import { initNotifications } from './lib/notifications'
 import { actions, flushStore, initStore } from './lib/store'
 import { startSync } from './lib/sync'
-import './styles/app.css'
 
 window.addEventListener('unhandledrejection', (e) => {
   console.warn('[app] 처리되지 않은 Promise 오류', e.reason)

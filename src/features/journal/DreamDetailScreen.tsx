@@ -17,7 +17,7 @@ import {
 import { formatDate, formatTime } from '../../lib/dates'
 import { actions, useStore } from '../../lib/store'
 import { MOOD_EMOJI, MOOD_LABEL, TECHNIQUE_LABEL } from '../../lib/types'
-import { FROM_DETAIL_STATE, UNTITLED } from './journal-utils'
+import { FROM_DETAIL_STATE, UNTITLED, dreamEditPath } from './journal-utils'
 import './journal.css'
 
 function formatStamp(ts: number): string {
@@ -38,7 +38,7 @@ export function DreamDetailScreen() {
   if (!dream) {
     if (deleted) {
       return (
-        <Screen title="꿈 일기" noTabBar testId="dream-detail">
+        <Screen title="꿈 일기" back="/journal" noTabBar testId="dream-detail">
           <div />
         </Screen>
       )
@@ -75,13 +75,14 @@ export function DreamDetailScreen() {
       title={formatDate(dream.date, true) || '꿈 일기'}
       back="/journal"
       noTabBar
+      className="journal-detail"
       testId="dream-detail"
       right={
         <>
           <IconButton
             label="수정"
             data-testid="detail-edit"
-            onClick={() => navigate(`/journal/${dreamId}/edit`, { state: FROM_DETAIL_STATE })}
+            onClick={() => navigate(dreamEditPath(dreamId), { state: FROM_DETAIL_STATE })}
           >
             <IconEdit />
           </IconButton>

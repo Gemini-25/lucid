@@ -33,6 +33,19 @@ describe('sanitize', () => {
     }
   })
 
+
+  it('알림 시간대는 끝이 시작보다 1시간 이상 뒤일 때만 받아들인다', () => {
+    const ok = sanitizeSettings({ rcStart: '10:00', rcEnd: '11:00' })
+    expect([ok.rcStart, ok.rcEnd]).toEqual(['10:00', '11:00'])
+    for (const [rcStart, rcEnd] of [
+      ['22:00', '08:00'],
+      ['10:00', '10:30'],
+      ['12:00', '12:00'],
+    ]) {
+      const s = sanitizeSettings({ rcStart, rcEnd })
+      expect([s.rcStart, s.rcEnd]).toEqual([DEFAULT_SETTINGS.rcStart, DEFAULT_SETTINGS.rcEnd])
+    }
+  })
   it('범위를 벗어난 설정을 잘라낸다', () => {
     const s = sanitizeSettings({ rcPerDay: 999, rcStart: '25:00', plan: { wbtbAfterMinutes: 1, cueCount: -4, cueVolume: 'max' } })
     expect(s.rcPerDay).toBe(15)

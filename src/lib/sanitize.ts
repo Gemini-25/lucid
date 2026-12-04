@@ -2,7 +2,7 @@
  * 저장소/백업에서 읽은 임의의 값을 안전한 AppData 로 정리합니다.
  * 어떤 입력이 들어와도 예외를 던지지 않고 유효한 값만 남깁니다.
  */
-import { isDateKey, isHHMM, toDateKey } from './dates'
+import { isDateKey, isHHMM, minutesOfDay, toDateKey } from './dates'
 import {
   DEFAULT_PLAN,
   DEFAULT_SETTINGS,
@@ -114,12 +114,19 @@ export function sanitizePlan(raw: unknown): SleepPlan {
 export function sanitizeSettings(raw: unknown): Settings {
   const o = isObj(raw) ? raw : {}
   const d = DEFAULT_SETTINGS
+  // 알림 시간대는 설정 화면과 같은 규칙(끝이 시작보다 1시간 이상 뒤)만 받아들입니다.
+  let rcStart = isHHMM(o.rcStart) ? o.rcStart : d.rcStart
+  let rcEnd = isHHMM(o.rcEnd) ? o.rcEnd : d.rcEnd
+  if (minutesOfDay(rcEnd) - minutesOfDay(rcStart) < 60) {
+    rcStart = d.rcStart
+    rcEnd = d.rcEnd
+  }
   return {
     onboarded: bool(o.onboarded, d.onboarded),
     rcEnabled: bool(o.rcEnabled, d.rcEnabled),
     rcPerDay: clampInt(o.rcPerDay, LIMITS.rcPerDay.min, LIMITS.rcPerDay.max, d.rcPerDay),
-    rcStart: isHHMM(o.rcStart) ? o.rcStart : d.rcStart,
-    rcEnd: isHHMM(o.rcEnd) ? o.rcEnd : d.rcEnd,
+    rcStart,
+    rcEnd,
     morningEnabled: bool(o.morningEnabled, d.morningEnabled),
     morningTime: isHHMM(o.morningTime) ? o.morningTime : d.morningTime,
     plan: sanitizePlan(o.plan),

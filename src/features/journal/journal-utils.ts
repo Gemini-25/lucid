@@ -277,9 +277,32 @@ export function mergeSigns(current: readonly string[], added: readonly string[])
 
 /* ------------------------------ 화면 이동 ------------------------------ */
 
+/**
+ * 기록 상세 화면 주소. 가져온 백업의 id 에 '/', '?', '#', '%' 같은 문자가 섞여 있어도
+ * 주소가 깨지지 않도록 id 를 인코딩합니다 (useParams 가 다시 풀어 줍니다).
+ */
+export function dreamPath(id: string): string {
+  return `/journal/${encodeURIComponent(id)}`
+}
+
+/** 기록 수정 화면 주소 */
+export function dreamEditPath(id: string): string {
+  return `${dreamPath(id)}/edit`
+}
+
 /** 상세 화면에서 수정 화면으로 넘어갈 때 넘기는 라우터 state (저장 후 '뒤로'로 돌아가기 위함) */
 export const FROM_DETAIL_STATE = { fromDetail: true } as const
 
 export function cameFromDetail(state: unknown): boolean {
   return typeof state === 'object' && state !== null && (state as { fromDetail?: unknown }).fromDetail === true
+}
+
+/**
+ * 수면 모드/WBTB 화면에서 '꿈 메모하기' 로 들어온 경우의 라우터 state.
+ * 저장한 뒤 상세 화면 대신 원래 화면으로 돌아갑니다. (밤중에 흐름이 끊기지 않게)
+ */
+export function shouldReturnAfterSave(state: unknown): boolean {
+  return (
+    typeof state === 'object' && state !== null && (state as { returnAfterSave?: unknown }).returnAfterSave === true
+  )
 }

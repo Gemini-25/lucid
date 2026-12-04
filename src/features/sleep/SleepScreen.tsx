@@ -30,7 +30,13 @@ function ActiveSummary({ session, now }: { session: SleepSession; now: number })
   const events = buildEvents(session.wbtbWokeAt === null ? session.wbtbAt : null, session.cueTimes)
   const permission = useAlarmPermission()
   // 앞으로 울릴 알람이 있는데 알림이 꺼져 있으면, 울린다고 안내하는 대신 사실대로 알려 줍니다.
-  const alarmsBlocked = getNextEvent(session, now) !== null && permission !== null && permission !== 'granted'
+  const upcoming = getNextEvent(session, now) !== null
+  const alarmsBlocked = upcoming && permission !== null && permission !== 'granted'
+  const alarmNote = !upcoming
+    ? ''
+    : alarmsBlocked
+      ? `${ALARMS_BLOCKED_TEXT} `
+      : '알람은 화면이 꺼져 있거나 앱을 닫아도 울려요. '
   return (
     <>
       <Card variant="highlight" testId="sleep-active-card">
@@ -67,8 +73,7 @@ function ActiveSummary({ session, now }: { session: SleepSession; now: number })
       ) : null}
 
       <p className="small muted" data-testid="sleep-alarm-note">
-        {alarmsBlocked ? ALARMS_BLOCKED_TEXT : '알람은 화면이 꺼져 있거나 앱을 닫아도 울려요.'} 오늘 밤 계획은 세션을
-        끝낸 뒤에 바꿀 수 있어요.
+        {alarmNote}오늘 밤 계획은 세션을 끝낸 뒤에 바꿀 수 있어요.
       </p>
     </>
   )

@@ -142,23 +142,24 @@ function describePending(summary: PendingSummary): string {
  * 앱으로 돌아왔을 때도 다시 읽어서, 그사이 이미 울린 알림을 "다음 알림"으로 보여 주지 않게 합니다.
  */
 function usePendingSummary(key: string): PendingSummary | null {
-  const [summary, setSummary] = useState<PendingSummary | null>(null)
+  // settled: 예약이 끝났을 시점(약 1초 뒤)에 다시 읽은 값인지
+  const [state, setState] = useState<{ key: string; summary: PendingSummary; settled: boolean } | null>(null)
   useEffect(() => {
     let cancelled = false
     let timer: number | null = null
-    const load = (): void => {
+    const load = (settled: boolean): void => {
       getPendingSummary()
-        .then((s) => {
-          if (!cancelled) setSummary(s)
+        .then((summary) => {
+          if (!cancelled) setState({ key, summary, settled })
         })
         .catch(() => {})
     }
     const refresh = (): void => {
-      load()
+      load(false)
       if (timer !== null) window.clearTimeout(timer)
       timer = window.setTimeout(() => {
         timer = null
-        load()
+        load(true)
       }, 1000)
     }
     refresh()
@@ -169,7 +170,11 @@ function usePendingSummary(key: string): PendingSummary | null {
       off()
     }
   }, [key])
-  return summary
+  if (state === null) return null
+  // 알림을 막 켠 직후에는 아직 예약 전이라 0개로 읽힙니다. "없음"은 다시 확인한 값일 때만 믿고,
+  // 그 전에는 확인 중으로 보여 줍니다. (그러지 않으면 켜자마자 "예약된 알림이 없어요"가 잠깐 보여요)
+  if (state.summary.rc <= 0 && !(state.settled && state.key === key)) return null
+  return state.summary
 }
 
 function RealityCheckSection({

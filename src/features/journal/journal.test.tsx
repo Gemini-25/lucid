@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
@@ -8,7 +8,7 @@ import { DREAM_SIGN_CATEGORIES } from '../../content/techniques'
 import { addDays, formatDate, toDateKey, todayKey } from '../../lib/dates'
 import { hapticSuccess } from '../../lib/platform'
 import { __resetStoreForTests, actions, getState } from '../../lib/store'
-import { DEFAULT_PLAN, type DreamInput, type SleepSession, type TechniqueKey } from '../../lib/types'
+import { DEFAULT_PLAN, type DreamEntry, type DreamInput, type SleepSession, type TechniqueKey } from '../../lib/types'
 import { DRAFT_KEY, readDraft } from './draft'
 import { DreamDetailScreen, DreamEditorScreen, JournalScreen } from './JournalScreen'
 import {
@@ -16,6 +16,8 @@ import {
   cardSnippet,
   cardTitle,
   defaultTechniques,
+  dreamEditPath,
+  dreamPath,
   effectiveDate,
   matchesTerms,
   mergeSigns,
@@ -257,6 +259,52 @@ describe('JournalScreen (목록)', () => {
     expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
   })
 
+  it('검색 키(Enter)를 누르면 입력 칸에서 포커스가 빠져 키보드가 내려간다', async () => {
+    const user = userEvent.setup()
+    seedDream({ title: '바다', content: '파도' })
+    seedDream({ title: '산', content: '바람' })
+    renderApp(['/journal'])
+
+    const search = screen.getByTestId('journal-search')
+    await user.type(search, '바다')
+    expect(search).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(search).not.toHaveFocus()
+    // 검색어와 결과는 그대로
+    expect(search).toHaveValue('바다')
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
+  })
+
+  it("id 에 '/', '?', '#', '%' 가 들어 있는 기록(가져온 백업)도 상세와 수정 화면이 열린다", async () => {
+    const user = userEvent.setup()
+    const odd = (id: string, title: string, createdAt: number): DreamEntry => ({
+      ...dreamInput({ title, content: `${title} 내용` }),
+      id,
+      createdAt,
+      updatedAt: createdAt,
+    })
+    const dreams = [odd('a/b', '빗금', 4), odd('q?x#y', '물음표', 3), odd('100%', '퍼센트', 2), odd('한 글', '한글', 1)]
+    __resetStoreForTests({ ...getState(), dreams })
+
+    for (const dream of dreams) {
+      const view = renderApp(['/journal'])
+      await user.click(screen.getByText(dream.title))
+      const detail = await screen.findByTestId('dream-detail')
+      expect(screen.queryByTestId('journal-not-found')).not.toBeInTheDocument()
+      expect(within(detail).getByTestId('detail-title')).toHaveTextContent(dream.title)
+
+      await user.click(screen.getByTestId('detail-edit'))
+      expect(await screen.findByTestId('editor-title')).toHaveValue(dream.title)
+      await user.type(screen.getByTestId('editor-title'), '!')
+      await user.click(screen.getByTestId('editor-save'))
+      expect(within(await screen.findByTestId('dream-detail')).getByTestId('detail-title')).toHaveTextContent(
+        `${dream.title}!`,
+      )
+      expect(getState().dreams.find((d) => d.id === dream.id)?.title).toBe(`${dream.title}!`)
+      view.unmount()
+    }
+  })
+
   it('기록이 많으면 나눠서 보여 준다', async () => {
     const user = userEvent.setup()
     for (let i = 0; i < 55; i++) seedDream({ content: `꿈 ${i}` })
@@ -373,6 +421,29 @@ describe('DreamEditorScreen (새 기록)', () => {
     expect(within(screen.getByTestId('detail-tags')).getByText('#학교')).toBeInTheDocument()
     expect(within(screen.getByTestId('detail-techniques')).getByText('MILD')).toBeInTheDocument()
     expect(within(screen.getByTestId('detail-techniques')).getByText('WBTB')).toBeInTheDocument()
+  })
+
+  it('저장 버튼을 연달아 눌러도 한 번만 기록한다', async () => {
+    renderApp(['/journal/new'])
+    fireEvent.change(screen.getByTestId('editor-content'), { target: { value: '한 번만 저장될 꿈' } })
+    fireEvent.change(
+      within(screen.getByTestId('editor-signs')).getByRole('textbox', { name: '꿈 신호' }),
+      { target: { value: '두 번 눌림' } },
+    )
+    fireEvent.click(within(screen.getByTestId('editor-signs')).getByRole('button', { name: '추가' }))
+
+    const save = screen.getByTestId<HTMLButtonElement>('editor-save')
+    // 화면이 다시 그려지기 전에 같은 버튼이 두 번 눌린 경우
+    act(() => {
+      save.click()
+      save.click()
+    })
+
+    expect(getState().dreams).toHaveLength(1)
+    expect(getState().settings.mySigns).toEqual(['두 번 눌림'])
+    expect(await screen.findByTestId('dream-detail')).toBeInTheDocument()
+    expect(screen.getAllByText('꿈을 기록했어요')).toHaveLength(1)
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
   })
 
   it('제목과 내용이 모두 비어 있으면 저장할 수 없다', async () => {
@@ -543,6 +614,21 @@ describe('DreamEditorScreen (임시 저장)', () => {
       'aria-pressed',
       'true',
     )
+  })
+
+  it('오늘 것이 아닌 임시 저장을 불러오면 그 날짜를 알려 준다', () => {
+    const yesterday = toDateKey(addDays(new Date(), -1))
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ date: yesterday, content: '어제 쓰다 만 꿈' }))
+    const first = renderApp(['/journal/new'])
+    expect(screen.getByTestId('editor-date')).toHaveValue(yesterday)
+    expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent('어제 날짜로 쓰다 만 기록을 불러왔어요.')
+    first.unmount()
+
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ date: todayKey(), content: '오늘 쓰다 만 꿈' }))
+    renderApp(['/journal/new'])
+    const notice = screen.getByTestId('editor-draft-notice')
+    expect(notice).toHaveTextContent('쓰다 만 기록을 불러왔어요.')
+    expect(notice).not.toHaveTextContent('날짜로')
   })
 
   it('불러온 내용을 버리고 새로 쓸 수 있다', async () => {
@@ -964,6 +1050,14 @@ describe('journal-utils', () => {
     expect(list.slice(0, 3)).toEqual(['내 신호', '자주', '가끔'])
     expect(new Set(list).size).toBe(list.length)
     expect(list.every((s) => s.length <= SIGN_MAX_LEN)).toBe(true)
+  })
+
+  it('dreamPath / dreamEditPath: id 를 주소에 안전하게 넣는다', () => {
+    expect(dreamPath('abc-123')).toBe('/journal/abc-123')
+    expect(dreamEditPath('abc-123')).toBe('/journal/abc-123/edit')
+    expect(dreamPath('a/b')).toBe('/journal/a%2Fb')
+    expect(dreamEditPath('q?x#y')).toBe('/journal/q%3Fx%23y/edit')
+    expect(dreamPath('100%')).toBe('/journal/100%25')
   })
 
   it('readDraft: 없으면 null, 있으면 항목별로 확인한다', () => {

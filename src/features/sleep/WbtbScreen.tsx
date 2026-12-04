@@ -39,17 +39,29 @@ function WbtbContent({ session }: { session: SleepSession }) {
   // 남은 WBTB 알람이 계속 울리도록 기다렸다가, 화면이 켜지는 순간 기록합니다.
   useEffect(() => {
     let done = false
-    const tryMark = (): void => {
-      if (done || document.visibilityState === 'hidden') return
-      done = true
+    const stop = (): void => {
       document.removeEventListener('visibilitychange', tryMark)
+      document.removeEventListener('pointerdown', mark, true)
+      document.removeEventListener('keydown', mark, true)
+    }
+    const mark = (): void => {
+      if (done) return
+      done = true
+      stop()
       markAwake(sessionId)
     }
+    const tryMark = (): void => {
+      if (document.visibilityState !== 'hidden') mark()
+    }
     document.addEventListener('visibilitychange', tryMark)
+    // 화면을 직접 만졌다면 깨어 있는 것이 분명해요. 화면 상태를 잘못 알려 주는 기기에서도
+    // 남은 알람이 계속 울리지 않도록, 첫 터치에서는 화면 상태와 상관없이 기록합니다.
+    document.addEventListener('pointerdown', mark, true)
+    document.addEventListener('keydown', mark, true)
     tryMark()
     return () => {
       done = true
-      document.removeEventListener('visibilitychange', tryMark)
+      stop()
     }
   }, [sessionId])
 
@@ -83,7 +95,7 @@ function WbtbContent({ session }: { session: SleepSession }) {
           <Button size="lg" block data-testid="wbtb-mild" onClick={() => navigate('/practice/mild?from=wbtb')}>
             MILD 하고 자기
           </Button>
-          <div className="grid-2">
+          <div className="grid-2 sleep-wbtb-choices">
             <Button variant="secondary" data-testid="wbtb-ssild" onClick={() => navigate('/practice/ssild?from=wbtb')}>
               SSILD 하고 자기
             </Button>

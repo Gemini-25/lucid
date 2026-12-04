@@ -5,7 +5,7 @@ import { Badge, Button, Card, Chip, EmptyState, Screen, Segmented, Stars } from 
 import { formatRelativeDate } from '../../lib/dates'
 import { useStore } from '../../lib/store'
 import { MOOD_EMOJI, MOOD_LABEL, type DreamEntry } from '../../lib/types'
-import { cardSnippet, cardTitle, matchesTerms, searchTerms } from './journal-utils'
+import { cardSnippet, cardTitle, dreamPath, matchesTerms, searchTerms } from './journal-utils'
 import './journal.css'
 
 export { DreamDetailScreen } from './DreamDetailScreen'
@@ -69,7 +69,7 @@ export function JournalScreen() {
   const remaining = results.length - visible.length
 
   const openDream = (id: string): void => {
-    navigate(`/journal/${id}`)
+    navigate(dreamPath(id))
   }
   const addDream = (): void => {
     navigate('/journal/new')
@@ -107,6 +107,10 @@ export function JournalScreen() {
             onChange={(e) => {
               setQuery(e.target.value)
               setLimit(PAGE_SIZE)
+            }}
+            onKeyDown={(e) => {
+              // 키보드의 검색 키를 누르면 키보드를 내려 결과를 볼 수 있게 합니다.
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
             }}
           />
           <div className="journal-filter">

@@ -268,6 +268,18 @@ describe('RealityCheckScreen', () => {
     expect(screen.getByTestId('rc-phrase')).toHaveTextContent('꿈을 꾸면 손을 볼 거야')
   })
 
+  it('헤더의 뒤로 버튼으로 이전 단계로 돌아갈 수 있어요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/reality-check')
+    await tap(user, 'rc-next')
+    expect(screen.getByTestId('rc-step-check')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('rc-step-question')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('other-route')).toHaveTextContent('/')
+    expect(practiceLogs()).toHaveLength(0)
+  })
+
   it('같은 자리를 연달아 눌러도 단계를 건너뛰지 않아요', async () => {
     const user = fakeUser()
     renderAt('/practice/reality-check')
@@ -460,6 +472,21 @@ describe('MildScreen', () => {
     expect(screen.getByTestId('mild-phrase')).toHaveTextContent(norm(MILD_PHRASE))
   })
 
+  it('헤더의 뒤로 버튼은 이전 단계로, 첫 단계에서는 화면 밖으로 나가요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/mild')
+    await tap(user, 'mild-next')
+    await tap(user, 'mild-next')
+    expect(screen.getByTestId('mild-step-repeat')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('mild-step-signs')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('mild-step-recall')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('other-route')).toHaveTextContent('/')
+    expect(practiceLogs()).toHaveLength(0)
+  })
+
   it('꿈 메모하기는 꿈 일기 작성 화면으로 가요', async () => {
     const user = fakeUser()
     renderAt('/practice/mild')
@@ -562,6 +589,17 @@ describe('SsildScreen', () => {
     advanceSeconds(2) // 진행 시간 5초
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('청각')
     expect(played('tick')).toBe(3)
+  })
+
+  it('진행 중에 헤더의 뒤로 버튼을 누르면 세션을 멈추고 처음 화면으로 돌아가요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/ssild')
+    await user.click(screen.getByTestId('ssild-start'))
+    advanceSeconds(3)
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('ssild-start')).toBeInTheDocument()
+    expect(practiceLogs()).toHaveLength(0)
+    expect(setKeepAwake).toHaveBeenLastCalledWith(false)
   })
 
   it('그만하기를 누르면 기록 없이 처음 화면으로 돌아가요', async () => {

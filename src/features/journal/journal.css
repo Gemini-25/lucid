@@ -79,6 +79,12 @@
 
 /* ---------- 상세 ---------- */
 
+/* 날짜 제목이 수정·삭제 버튼 옆에서 말줄임표로 잘리지 않도록 조금 작게 씁니다 (폭 360px 화면 기준) */
+.journal-detail .screen-header h1 {
+  font-size: 1.05rem;
+  padding: 0 var(--sp-1);
+}
+
 .journal-badges {
   align-items: center;
 }

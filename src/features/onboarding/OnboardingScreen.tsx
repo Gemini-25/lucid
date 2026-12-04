@@ -114,7 +114,7 @@ function StepHow() {
           lines={[taglineOf('cue', '자는 동안 작은 소리로 꿈속의 나에게 신호를 보내요')]}
         />
       </ul>
-      <p className="small gold center">연구로 검증된 방법만 담았어요</p>
+      <p className="small gold center">연구에서 다뤄진 방법만, 근거 수준과 함께 담았어요</p>
     </>
   )
 }

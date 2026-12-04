@@ -57,7 +57,7 @@ export function PlanEditor({
 
   return (
     <>
-      <Card testId="sleep-wbtb-card">
+      <Card testId="sleep-wbtb-card" className="sleep-plan-card">
         <ToggleRow
           title="WBTB 알람"
           description="잠든 뒤 한 번 깨서 MILD 를 하고 다시 자요. 가장 근거가 탄탄한 조합이에요."
@@ -99,7 +99,7 @@ export function PlanEditor({
         ) : null}
       </Card>
 
-      <Card testId="sleep-cue-card">
+      <Card testId="sleep-cue-card" className="sleep-plan-card">
         <ToggleRow
           title="REM 소리 신호"
           description="잠들기 전에 훈련한 신호음을 새벽 꿈 구간에 조용히 들려줘요."

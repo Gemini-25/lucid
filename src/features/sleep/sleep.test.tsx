@@ -84,6 +84,14 @@ function resumeApp(): void {
   })
 }
 
+/** 앱으로 돌아온 뒤, 그때 시작된 비동기 확인(알림 권한 등)이 끝날 때까지 기다립니다. */
+async function resumeAppAndSettle(): Promise<void> {
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+  })
+}
+
 /** 화면이 꺼졌거나(hidden) 다시 켜진(visible) 상태를 흉내 냅니다. */
 function setVisibility(state: 'visible' | 'hidden'): void {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
@@ -262,7 +270,58 @@ describe('SleepScreen · 계획 편집', () => {
     const user = userEvent.setup()
     renderAt('/sleep')
     await user.click(screen.getByTestId('sleep-train-start'))
-    expect(screen.getByTestId('probe')).toHaveTextContent('/practice/cue-training?from=sleep')
+    expect(await screen.findByTestId('probe')).toHaveTextContent('/practice/cue-training?from=sleep')
+    // 세션은 훈련 화면이 시작해요. 여기서는 만들지 않아요
+    expect(getState().activeSession).toBeNull()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(openExactAlarmSettings).not.toHaveBeenCalled()
+  })
+
+  it('신호 훈련 후 시작도 알림 권한이 없으면 먼저 알려 주고, 취소하면 그대로 있어요', async () => {
+    // 훈련이 끝나면 그대로 잠들기 때문에, 알람이 울리지 않는다는 사실을 훈련 전에 알려야 해요
+    localStorage.setItem(PERMISSION_KEY, 'denied')
+    const user = userEvent.setup()
+    renderAt('/sleep')
+    await user.click(screen.getByTestId('sleep-train-start'))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('알림이 허용되지 않았어요')).toBeInTheDocument()
+    expect(screen.queryByTestId('probe')).not.toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByTestId('sleep-screen')).toBeInTheDocument()
+    expect(screen.getByTestId('sleep-train-start')).toBeEnabled()
+    expect(getState().activeSession).toBeNull()
+  })
+
+  it("신호 훈련 후 시작: 권한이 없어도 '그래도 시작'을 누르면 훈련 화면으로 가요", async () => {
+    localStorage.setItem(PERMISSION_KEY, 'denied')
+    const user = userEvent.setup()
+    renderAt('/sleep')
+    await user.click(screen.getByTestId('sleep-train-start'))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('button', { name: '그래도 시작' }))
+
+    expect(await screen.findByTestId('probe')).toHaveTextContent('/practice/cue-training?from=sleep')
+    // 수면 세션을 여기서 시작해 버리면 안 돼요
+    expect(getState().activeSession).toBeNull()
+    expect(screen.queryByTestId('sleep-active')).not.toBeInTheDocument()
+  })
+
+  it('신호 훈련 후 시작: 방금 알림을 허용받으면 예약을 다시 맞추고, 정확한 알람 설정도 먼저 확인해요', async () => {
+    localStorage.setItem(PERMISSION_KEY, 'prompt')
+    vi.mocked(getExactAlarmPermission).mockResolvedValue('denied')
+    vi.mocked(openExactAlarmSettings).mockResolvedValue('granted')
+    renderAt('/sleep')
+    const button = screen.getByTestId('sleep-train-start')
+    fireEvent.click(button)
+    fireEvent.click(button)
+
+    expect(await screen.findByTestId('probe')).toHaveTextContent('/practice/cue-training?from=sleep')
+    expect(localStorage.getItem(PERMISSION_KEY)).toBe('granted')
+    expect(openExactAlarmSettings).toHaveBeenCalledTimes(1)
+    expect(resyncAll).toHaveBeenCalledTimes(1)
     expect(getState().activeSession).toBeNull()
   })
 })
@@ -424,6 +483,37 @@ describe('SleepScreen · 진행 중인 세션', () => {
     expect(screen.getByTestId('sleep-next')).toHaveTextContent('남은 알람이 없어요')
   })
 
+  it('알림이 꺼져 있으면 알람이 울린다고 하지 않고, 설정에서 켜고 돌아오면 다시 예약해요', async () => {
+    localStorage.setItem(PERMISSION_KEY, 'denied')
+    seedActive({ startedAt: NOW - 30 * MINUTE })
+    renderAt('/sleep')
+    const note = screen.getByTestId('sleep-alarm-note')
+    await vi.waitFor(() => expect(note).toHaveTextContent('알림이 꺼져 있어서 알람이 울리지 않아요'))
+    expect(note).not.toHaveTextContent('앱을 닫아도 울려요')
+    expect(resyncAll).not.toHaveBeenCalled()
+
+    // 휴대폰 설정에서 알림을 허용하고 앱으로 돌아옴
+    localStorage.setItem(PERMISSION_KEY, 'granted')
+    await resumeAppAndSettle()
+    expect(note).toHaveTextContent('알람은 화면이 꺼져 있거나 앱을 닫아도 울려요.')
+    expect(resyncAll).toHaveBeenCalledTimes(1)
+
+    // 그 뒤로는 앱을 오갈 때마다 다시 예약하지 않아요
+    await resumeAppAndSettle()
+    expect(resyncAll).toHaveBeenCalledTimes(1)
+  })
+
+  it('울릴 알람이 없는 세션에서는 알람이 울린다는 안내를 하지 않아요', async () => {
+    seedActive({ startedAt: NOW - 30 * MINUTE, wbtbAt: null, cueTimes: [], techniques: [] })
+    renderAt('/sleep')
+    await resumeAppAndSettle()
+    const note = screen.getByTestId('sleep-alarm-note')
+    expect(note).toHaveTextContent('오늘 밤 계획은 세션을 끝낸 뒤에 바꿀 수 있어요.')
+    expect(note).not.toHaveTextContent('울려요')
+    expect(note).not.toHaveTextContent('울리지 않아요')
+    expect(screen.queryByTestId('sleep-session-timeline')).not.toBeInTheDocument()
+  })
+
   it('수면 모드 열기는 수면 모드 화면으로 가요', async () => {
     seedActive({ startedAt: NOW - 10 * MINUTE })
     const user = userEvent.setup()
@@ -484,6 +574,52 @@ describe('SleepActiveScreen', () => {
     // WBTB 시각이 지났고 아직 깼다고 하지 않았으면 버튼이 눈에 띄어요
     expect(screen.getByTestId('sleep-woke')).toHaveClass('btn-secondary')
     expect(screen.getByTestId('sleep-next')).toHaveTextContent('소리 신호')
+  })
+
+  it('알림이 꺼져 있으면 경고하고, 설정에서 켜고 돌아오면 알람을 다시 예약해요', async () => {
+    localStorage.setItem(PERMISSION_KEY, 'denied')
+    seedActive({ startedAt: NOW - 30 * MINUTE })
+    renderAt('/sleep/active', true)
+    const hint = screen.getByTestId('sleep-hint')
+    await vi.waitFor(() => expect(hint).toHaveTextContent('알림이 꺼져 있어서 알람이 울리지 않아요'))
+    expect(resyncAll).not.toHaveBeenCalled()
+
+    // 화면이 꺼진 동안에는 확인하지 않아요
+    localStorage.setItem(PERMISSION_KEY, 'granted')
+    setVisibility('hidden')
+    await resumeAppAndSettle()
+    expect(hint).toHaveTextContent('알림이 꺼져 있어서 알람이 울리지 않아요')
+    expect(resyncAll).not.toHaveBeenCalled()
+
+    // 휴대폰 설정에서 알림을 허용하고 앱으로 돌아옴
+    setVisibility('visible')
+    await resumeAppAndSettle()
+    expect(hint).toHaveTextContent('화면을 끄고 주무세요. 알람은 그대로 울려요.')
+    expect(resyncAll).toHaveBeenCalledTimes(1)
+
+    await resumeAppAndSettle()
+    expect(resyncAll).toHaveBeenCalledTimes(1)
+  })
+
+  it('화면을 떠난 뒤에는 알림 권한을 다시 확인하지 않아요', async () => {
+    localStorage.setItem(PERMISSION_KEY, 'denied')
+    seedActive({ startedAt: NOW - 30 * MINUTE })
+    const { unmount } = renderAt('/sleep/active')
+    await vi.waitFor(() => expect(screen.getByTestId('sleep-hint')).toHaveTextContent('알림이 꺼져 있어서'))
+    unmount()
+    localStorage.setItem(PERMISSION_KEY, 'granted')
+    await resumeAppAndSettle()
+    expect(resyncAll).not.toHaveBeenCalled()
+  })
+
+  it('남은 알람이 없으면 알람이 울린다는 안내 대신 아침 기록을 안내해요', async () => {
+    // 알림이 꺼져 있어도, 더 울릴 알람이 없으면 경고할 필요가 없어요
+    localStorage.setItem(PERMISSION_KEY, 'denied')
+    seedActive({ startedAt: NOW - 9 * HOUR })
+    renderAt('/sleep/active')
+    await resumeAppAndSettle()
+    expect(screen.getByTestId('sleep-next')).toHaveTextContent('남은 알람이 없어요')
+    expect(screen.getByTestId('sleep-hint')).toHaveTextContent('화면을 끄고 주무세요. 아침에 일어나면 꿈을 기록해요.')
   })
 
   it('깼어요 버튼은 WBTB 화면으로 가요', async () => {
@@ -611,7 +747,33 @@ describe('WbtbScreen', () => {
     unmount()
     setVisibility('visible')
     resumeApp()
+    fireEvent.pointerDown(document.body)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(getState().activeSession?.wbtbWokeAt).toBeNull()
+  })
+
+  it('화면 상태를 잘못 알려 주는 기기에서도, 화면을 만지면 깼다고 기록해요', () => {
+    // 기록이 안 되면 남은 WBTB 알람이 안내를 따라 하는 동안 계속 울리게 돼요
+    seedActive({ startedAt: NOW - 300 * MINUTE })
+    setVisibility('hidden')
+    renderAt('/sleep/wbtb', true)
+    expect(getState().activeSession?.wbtbWokeAt).toBeNull()
+
+    vi.setSystemTime(NOW + 2 * MINUTE)
+    act(() => {
+      fireEvent.pointerDown(screen.getByTestId('wbtb-screen'))
+    })
+    expect(getState().activeSession?.wbtbWokeAt).toBe(NOW + 2 * MINUTE)
+
+    // 처음 한 번만 기록해요
+    vi.setSystemTime(NOW + 3 * MINUTE)
+    act(() => {
+      fireEvent.pointerDown(screen.getByTestId('wbtb-screen'))
+    })
+    setVisibility('visible')
+    resumeApp()
+    expect(getState().activeSession?.wbtbWokeAt).toBe(NOW + 2 * MINUTE)
+    expect(screen.getByTestId('wbtb-awake-time')).toHaveTextContent('1:00')
   })
 
   it('벌써 아침이면 WBTB 화면에서도 세션을 끝낼 수 있어요', async () => {
@@ -744,4 +906,92 @@ describe('MorningScreen', () => {
     expect(screen.getByText(/꿈 기억은 연습할수록 좋아져요/)).toBeInTheDocument()
     expect(getState().activeSession).toBeNull()
   })
+})
+
+describe('전체 흐름 (StrictMode)', () => {
+  it('시작 → 수면 모드 → WBTB → 다시 자기 → 아침까지 오류나 경고 없이 이어져요', async () => {
+    const errorSpy = vi.spyOn(console, 'error')
+    const warnSpy = vi.spyOn(console, 'warn')
+    const startSpy = vi.spyOn(actions, 'startSession')
+    const endSpy = vi.spyOn(actions, 'endSession')
+    const user = userEvent.setup()
+    renderAt('/sleep', true)
+
+    await user.click(screen.getByTestId('sleep-start'))
+    expect(await screen.findByTestId('sleep-active')).toBeInTheDocument()
+    expect(startSpy).toHaveBeenCalledTimes(1)
+    expect(getState().activeSession?.startedAt).toBe(NOW)
+
+    // 5시간 뒤: 알람 소리에 깨서 화면을 켬 (그동안 앱은 백그라운드)
+    vi.setSystemTime(NOW + 301 * MINUTE)
+    await resumeAppAndSettle()
+    expect(screen.getByText('잠든 지 5시간 1분')).toBeInTheDocument()
+    expect(screen.getByTestId('sleep-woke')).toHaveClass('btn-secondary')
+    await user.click(screen.getByTestId('sleep-woke'))
+    expect(screen.getByTestId('wbtb-screen')).toBeInTheDocument()
+    expect(getState().activeSession?.wbtbWokeAt).toBe(NOW + 301 * MINUTE)
+
+    // 11분 깨어 있다가 다시 잠자리에
+    vi.setSystemTime(NOW + 312 * MINUTE)
+    await resumeAppAndSettle()
+    expect(screen.getByTestId('wbtb-awake-time')).toHaveTextContent('11:00')
+    expect(screen.getByText('이제 다시 잠자리에 들 시간이에요')).toBeInTheDocument()
+    await user.click(screen.getByTestId('wbtb-back-to-sleep'))
+    expect(screen.getByTestId('sleep-active')).toBeInTheDocument()
+    expect(getState().activeSession?.backToSleepAt).toBe(NOW + 312 * MINUTE)
+    expect(getState().activeSession?.wbtbWokeAt).toBe(NOW + 301 * MINUTE)
+
+    // 아침: 세션 종료 → 요약 → 꿈 기록
+    vi.setSystemTime(NOW + 8 * HOUR)
+    await resumeAppAndSettle()
+    expect(screen.getByTestId('sleep-next')).toHaveTextContent('남은 알람이 없어요')
+    await user.click(screen.getByTestId('sleep-end'))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '세션 종료' }))
+    expect(await screen.findByTestId('morning-screen')).toBeInTheDocument()
+    expect(screen.getByTestId('morning-duration')).toHaveTextContent('8시간')
+    expect(endSpy).toHaveBeenCalledTimes(1)
+    const state = getState()
+    expect(state.activeSession).toBeNull()
+    expect(state.sessions).toHaveLength(1)
+    expect(state.sessions[0]?.startedAt).toBe(NOW)
+    expect(state.sessions[0]?.endedAt).toBe(NOW + 8 * HOUR)
+
+    await user.click(screen.getByTestId('morning-record'))
+    expect(screen.getByTestId('probe')).toHaveTextContent('/journal/new')
+
+    expect(errorSpy).not.toHaveBeenCalled()
+    expect(warnSpy).not.toHaveBeenCalled()
+  })
+
+  it.each(['/sleep', '/sleep/active', '/sleep/wbtb', '/sleep/morning'])(
+    '%s: 진행 중인 세션이 없어도 오류 없이 열려요',
+    async (path) => {
+      const errorSpy = vi.spyOn(console, 'error')
+      renderAt(path, true)
+      await resumeAppAndSettle()
+      // 세션이 필요한 화면은 수면 탭이나 홈으로 돌려보내요
+      if (path === '/sleep/morning') expect(screen.getByTestId('probe')).toHaveTextContent('/')
+      else expect(screen.getByTestId('sleep-screen')).toBeInTheDocument()
+      expect(getState().activeSession).toBeNull()
+      expect(getState().sessions).toHaveLength(0)
+      expect(errorSpy).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(['/sleep', '/sleep/active', '/sleep/wbtb', '/sleep/morning'])(
+    '%s: 진행 중인 세션이 있을 때도 오류 없이 열리고, 닫아도 뒤처리가 깔끔해요',
+    async (path) => {
+      const errorSpy = vi.spyOn(console, 'error')
+      seedActive({ startedAt: NOW - 305 * MINUTE })
+      const { unmount } = renderAt(path, true)
+      await resumeAppAndSettle()
+      unmount()
+      // 화면을 닫은 뒤의 시간 흐름이나 앱 전환이 상태를 바꾸면 안 돼요
+      const before = getState()
+      vi.setSystemTime(NOW + 30 * MINUTE)
+      await resumeAppAndSettle()
+      expect(getState()).toBe(before)
+      expect(errorSpy).not.toHaveBeenCalled()
+    },
+  )
 })

@@ -2,9 +2,9 @@
  * 상태 변화를 감지해서 알림 예약을 자동으로 맞춥니다.
  * 화면에서는 store 의 actions 만 호출하면 되고, 알림을 직접 예약할 필요가 없습니다.
  */
-import { syncDailyReminders, syncSleepSession } from './notifications'
+import { getNotificationPermission, syncDailyReminders, syncSleepSession, type NotifPermission } from './notifications'
 import { onAppResume } from './platform'
-import { getState, subscribe } from './store'
+import { actions, getState, subscribe } from './store'
 import type { Settings, SleepSession } from './types'
 
 function dailyKey(s: Settings): string {
@@ -45,6 +45,14 @@ export function startSync(): () => void {
   runDaily()
   runSession()
 
+  // 시스템 설정에서 알림을 허용하고 돌아온 경우를 알아채기 위해 마지막 권한 상태를 기억합니다.
+  let lastPermission: NotifPermission | null = null
+  void getNotificationPermission()
+    .then((p) => {
+      lastPermission = p
+    })
+    .catch(() => {})
+
   const unsubscribe = subscribe(() => {
     const st = getState()
     const d = dailyKey(st.settings)
@@ -65,7 +73,21 @@ export function startSync(): () => void {
 
   // 앱으로 돌아올 때 7일치 예약 창을 다시 채웁니다 (10분에 한 번까지만).
   const offResume = onAppResume(() => {
-    if (Date.now() - lastDailySync > 10 * 60_000) runDaily()
+    // 앱을 끄지 않고 하루 넘게 둔 경우에도 끝내지 않은 지난밤 세션을 정리합니다.
+    actions.expireStaleSession()
+    void getNotificationPermission()
+      .catch(() => lastPermission)
+      .then((p) => {
+        const justGranted = p === 'granted' && lastPermission !== null && lastPermission !== 'granted'
+        lastPermission = p
+        if (justGranted) {
+          // 권한이 막 허용됐다면 그동안 예약하지 못한 알림을 전부 다시 잡습니다.
+          runDaily()
+          runSession()
+        } else if (Date.now() - lastDailySync > 10 * 60_000) {
+          runDaily()
+        }
+      })
   })
 
   return () => {

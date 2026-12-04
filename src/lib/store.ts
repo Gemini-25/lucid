@@ -237,6 +237,12 @@ export const actions = {
 
   /** 모든 데이터 삭제 (온보딩부터 다시) */
   resetAll(): void {
+    // 화면이 따로 보관하는 임시 값(작성 중이던 꿈 초안 등)도 함께 지웁니다.
+    try {
+      for (const key of ['lucid.draft.v1', 'lucid.lastTap.v1']) window.localStorage.removeItem(key)
+    } catch {
+      // 저장소를 쓸 수 없는 환경이면 건너뜁니다.
+    }
     commit(defaultData(), ALL_SLICES)
   },
 }

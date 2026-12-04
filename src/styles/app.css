@@ -574,7 +574,7 @@ a.list-item:active {
 }
 
 .btn-sm {
-  min-height: 38px;
+  min-height: 40px;
   padding: 0 var(--sp-4);
   font-size: 0.88rem;
 }
@@ -698,6 +698,16 @@ input[type='time'].input {
   transition: transform 0.15s;
 }
 
+/* 보이는 크기는 그대로 두고 누를 수 있는 영역만 위아래로 넓힙니다 */
+.switch::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: -8px;
+  bottom: -8px;
+}
+
 .switch[aria-checked='true'] {
   background: var(--primary-strong);
 }
@@ -717,8 +727,8 @@ input[type='time'].input {
 }
 
 .stepper button {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--r-full);
   border: 1px solid var(--border-strong);
   background: var(--surface-2);
@@ -735,7 +745,7 @@ input[type='time'].input {
 }
 
 .stepper .stepper-value {
-  min-width: 84px;
+  min-width: 78px;
   text-align: center;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -752,7 +762,7 @@ input[type='time'].input {
 
 .segmented button {
   flex: 1;
-  min-height: 38px;
+  min-height: 44px;
   border-radius: var(--r-full);
   border: 0;
   background: transparent;
@@ -833,8 +843,8 @@ button.chip[aria-pressed='true'],
 }
 
 .stars button {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border: 0;
   background: transparent;
   padding: 0;

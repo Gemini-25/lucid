@@ -72,6 +72,16 @@
   font-weight: 600;
 }
 
+/* 공용 스테퍼(40px)와 선택 버튼(38px)을 계획 카드 안에서는 누르기 쉬운 44px 로 키웁니다 */
+.sleep-plan-card .stepper button {
+  width: 44px;
+  height: 44px;
+}
+
+.sleep-plan-card .segmented button {
+  min-height: 44px;
+}
+
 .sleep-info-value {
   font-weight: 700;
   text-align: right;
@@ -93,6 +103,14 @@
   line-height: 1.1;
   letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
+}
+
+/* 다시 자는 방법 두 가지를 나란히: 좁은 화면이나 큰 글씨에서도 화면 밖으로 밀려나지 않게 */
+.sleep-wbtb-choices .btn {
+  min-width: 0;
+  padding: var(--sp-1) var(--sp-2);
+  white-space: normal;
+  line-height: 1.25;
 }
 
 /* 아침 정리 */

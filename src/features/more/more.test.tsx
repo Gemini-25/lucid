@@ -1,12 +1,21 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastHost } from '../../components/ui'
-import { DREAM_SIGN_CATEGORIES, FAQ, MILD_PHRASE, SAFETY_NOTES, STABILIZATION_TIPS, TECHNIQUES } from '../../content/techniques'
+import {
+  DREAM_SIGN_CATEGORIES,
+  FAQ,
+  MILD_PHRASE,
+  SAFETY_NOTES,
+  STABILIZATION_TIPS,
+  TECHNIQUES,
+  type TechniqueGuide,
+} from '../../content/techniques'
 import * as backup from '../../lib/backup'
 import { addDays, toDateKey } from '../../lib/dates'
+import * as notifications from '../../lib/notifications'
 import { __resetStoreForTests, actions, getState } from '../../lib/store'
 import { resyncAll } from '../../lib/sync'
 import type { DreamInput } from '../../lib/types'
@@ -139,11 +148,17 @@ describe('StatsScreen', () => {
     expect(within(screen.getByTestId('stat-vividness')).getByText('3.5')).toBeInTheDocument()
 
     const chart = screen.getByRole('img')
-    expect(chart.getAttribute('aria-label')).toContain('꿈 4개')
-    expect(chart.getAttribute('aria-label')).toContain('자각몽 1개')
+    expect(chart.getAttribute('aria-label')).toContain('최근 8주 동안 꿈 4개를 기록했고, 그중 자각몽은 1개예요.')
+    expect(chart.getAttribute('aria-label')).toContain('(자각몽 1개)')
     const legend = screen.getByTestId('stats-weekly-chart')
     expect(legend).toHaveTextContent('전체')
     expect(legend).toHaveTextContent('자각몽')
+    // 날짜는 이번 주부터 한 주 건너 하나씩만 적어요 (큰 글씨에서도 서로 겹치지 않게)
+    const labels = screen.getAllByTestId('stats-week-label').map((el) => el.textContent)
+    expect(labels).toHaveLength(8)
+    expect(labels.map((t) => t !== '')).toEqual([false, true, false, true, false, true, false, true])
+    const monday = addDays(new Date(), -((new Date().getDay() + 6) % 7))
+    expect(labels[7]).toBe(`${monday.getMonth() + 1}/${monday.getDate()}`)
 
     const signs = screen.getByTestId('stats-signs')
     expect(signs).toHaveTextContent('물')
@@ -160,6 +175,29 @@ describe('StatsScreen', () => {
     expect(screen.getByTestId('stats-rc-today')).toHaveTextContent('2회')
     expect(screen.getByTestId('stats-rc-avg')).toHaveTextContent('0.3회')
     expect(screen.getByTestId('stats-lucid-dates')).toHaveTextContent('첫 자각몽')
+  })
+
+  it('화면을 켜 둔 채 날짜가 바뀌면 오늘 기준으로 다시 계산해요', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 4, 22, 0, 0))
+      addDream({ date: '2026-12-04' })
+      actions.logPractice('reality-check', 20)
+      renderAt('/more/stats')
+      expect(screen.getByTestId('stats-rc-today')).toHaveTextContent('1회')
+      expect(within(screen.getByTestId('stat-streak')).getByText('1일')).toBeInTheDocument()
+
+      // 이틀 뒤 아침에 앱으로 돌아온 상황
+      vi.setSystemTime(new Date(2026, 11, 6, 8, 0, 0))
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      expect(screen.getByTestId('stats-rc-today')).toHaveTextContent('0회')
+      expect(within(screen.getByTestId('stat-streak')).getByText('0일')).toBeInTheDocument()
+      expect(within(screen.getByTestId('stat-best-streak')).getByText('1일')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('훈련 기록만 있어도 화면이 깨지지 않아요', () => {
@@ -268,6 +306,22 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('settings-rc-pending')).toHaveTextContent(/다음 알림 .+ · 예약 \d+개/))
   })
 
+  it('앱으로 돌아오면 예약된 알림을 다시 읽어요', async () => {
+    renderAt('/more/settings')
+    const line = screen.getByTestId('settings-rc-pending')
+    await waitFor(() => expect(line).toHaveTextContent('예약된 알림이 없어요'))
+    // 처음 화면을 열 때의 1초 뒤 재확인이 끝난 다음, 설정은 그대로인데 예약만 바뀐 상황을 만들어요
+    await new Promise((resolve) => setTimeout(resolve, 1150))
+    await resyncAll()
+    expect(line).toHaveTextContent('예약된 알림이 없어요')
+
+    expect(document.visibilityState).toBe('visible')
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await waitFor(() => expect(line).toHaveTextContent(/다음 알림 .+ · 예약 \d+개/))
+  })
+
   it('예약이 없으면 없다고 알려 줘요', async () => {
     renderAt('/more/settings')
     await waitFor(() => expect(screen.getByTestId('settings-rc-pending')).toHaveTextContent('예약된 알림이 없어요'))
@@ -289,6 +343,26 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(screen.getByTestId('settings-rc-pending')).toHaveTextContent(/예약 \d+개/), {
       timeout: 3000,
     })
+  })
+
+  it('권한을 묻는 사이 화면을 떠나도, 허용되면 알림을 예약해요', async () => {
+    localStorage.setItem(PERMISSION_KEY, 'prompt')
+    let answer: (result: 'granted') => void = () => {}
+    const request = vi
+      .spyOn(notifications, 'requestNotificationPermission')
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    const user = userEvent.setup()
+    const view = renderAt('/more/settings')
+    await user.click(await screen.findByTestId('settings-allow-notif'))
+    expect(request).toHaveBeenCalledTimes(1)
+    // 응답을 기다리는 동안에는 버튼을 다시 누를 수 없어요
+    expect(screen.getByTestId('settings-allow-notif')).toBeDisabled()
+    expect((await notifications.getPendingSummary()).rc).toBe(0)
+
+    view.unmount()
+    localStorage.setItem(PERMISSION_KEY, 'granted')
+    answer('granted')
+    await waitFor(async () => expect((await notifications.getPendingSummary()).rc).toBeGreaterThan(0))
   })
 
   it('알람 테스트 결과를 토스트로 알려 줘요', async () => {
@@ -580,6 +654,44 @@ describe('GuideDetailScreen', () => {
     expect(cta).toHaveTextContent(expected.label)
     await user.click(cta)
     expect(pathname()).toBe(expected.to)
+  })
+
+  it('참고 문헌은 제목 끝의 문장부호, 빈 학술지 이름, 웹 주소가 아닌 링크에도 깔끔하게 보여 줘요', () => {
+    const base = TECHNIQUES[0]
+    if (!base) throw new Error('기법이 없어요')
+    const fixture: TechniqueGuide = {
+      ...base,
+      id: 'review-fixture' as TechniqueGuide['id'],
+      evidence: 'unknown' as TechniqueGuide['evidence'],
+      cautions: [],
+      citations: [
+        { authors: 'Kim, A.', year: 2020, title: 'Is this a dream?', journal: '' },
+        { authors: 'Lee, B.', year: 2021, title: 'Linked study', journal: 'Dreaming', url: 'https://example.org/study' },
+        { authors: 'Park, C.', year: 2022, title: 'Unsafe link', journal: 'Sleep', url: 'javascript:alert(1)' },
+      ],
+    }
+    TECHNIQUES.push(fixture)
+    try {
+      renderAt('/more/guide/review-fixture')
+      const section = screen.getByTestId('guide-citations')
+      const items = within(section).getAllByRole('listitem').map((li) => li.textContent)
+      expect(items).toEqual([
+        'Kim, A. (2020). Is this a dream?',
+        'Lee, B. (2021). Linked study. Dreaming.',
+        'Park, C. (2022). Unsafe link. Sleep.',
+      ])
+      const links = within(section).getAllByRole('link')
+      expect(links).toHaveLength(1)
+      expect(links[0]).toHaveAttribute('href', 'https://example.org/study')
+      expect(links[0]).toHaveAttribute('target', '_blank')
+      expect(links[0]).toHaveAttribute('rel', 'noreferrer')
+      // 모르는 근거 등급과 연결 화면이 없는 기법도 오류 없이 보여 줘요
+      expect(screen.getByTestId('guide-evidence')).toHaveTextContent('근거 제한적')
+      expect(screen.queryByTestId('guide-cautions')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('guide-cta')).not.toBeInTheDocument()
+    } finally {
+      TECHNIQUES.splice(TECHNIQUES.indexOf(fixture), 1)
+    }
   })
 
   it('없는 기법이면 안내와 목록으로 가는 버튼을 보여 줘요', async () => {

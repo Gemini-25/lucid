@@ -102,7 +102,7 @@ describe('OnboardingScreen', () => {
     for (const [index, text] of expected) {
       if (text) expect(rows[index]?.textContent ?? '').toContain(text)
     }
-    expect(screen.getByText('연구로 검증된 방법만 담았어요')).toBeInTheDocument()
+    expect(screen.getByText('연구에서 다뤄진 방법만, 근거 수준과 함께 담았어요')).toBeInTheDocument()
     expect(screen.getByTestId('onboarding-prev')).toBeInTheDocument()
   })
 

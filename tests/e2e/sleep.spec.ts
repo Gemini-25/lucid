@@ -145,3 +145,27 @@ test('진행 중인 세션은 앱을 다시 열어도 이어지고 알람이 다
   await page.getByTestId('home-open-sleep').click()
   await expect(page.getByTestId('sleep-active')).toBeVisible()
 })
+
+test('수면 모드에서 꿈을 메모하면 저장 뒤 수면 화면으로 돌아온다', async ({ page }) => {
+  const errors = collectErrors(page)
+  await seed(page)
+  await page.goto('/#/sleep')
+  await page.getByTestId('sleep-start').click()
+  await expect(page.getByTestId('sleep-active')).toBeVisible()
+
+  await page.getByTestId('sleep-note').click()
+  await page.getByTestId('editor-content').fill('새벽에 잠깐 깼을 때 적은 꿈')
+  await page.getByTestId('editor-save').click()
+  await expect(page.getByTestId('sleep-active')).toBeVisible()
+
+  await page.getByTestId('sleep-woke').click()
+  await expect(page.getByTestId('wbtb-screen')).toBeVisible()
+  await page.getByTestId('wbtb-note').click()
+  await page.getByTestId('editor-content').fill('WBTB 중에 떠올린 장면')
+  await page.getByTestId('editor-save').click()
+  await expect(page.getByTestId('wbtb-screen')).toBeVisible()
+
+  const dreams = await readStored<{ content: string }[]>(page, 'lucid.dreams.v1')
+  expect(dreams?.map((d) => d.content).sort()).toEqual(['WBTB 중에 떠올린 장면', '새벽에 잠깐 깼을 때 적은 꿈'])
+  expect(errors).toEqual([])
+})

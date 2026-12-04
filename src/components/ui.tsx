@@ -549,15 +549,20 @@ export function Modal({
 }) {
   const titleId = useId()
   const ref = useRef<HTMLDivElement>(null)
+  // onClose 가 매 렌더마다 새 함수여도 포커스를 다시 빼앗지 않도록 ref 로 들고 있습니다.
+  const onCloseRef = useRef(onClose)
+  useEffect(() => {
+    onCloseRef.current = onClose
+  })
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') onCloseRef.current()
     }
     document.addEventListener('keydown', onKey)
     ref.current?.focus()
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [open])
   if (!open) return null
   return createPortal(
     <div

@@ -177,9 +177,10 @@ function CitationItem({ citation }: { citation: Citation }) {
   return (
     <li>
       {citation.authors} ({citation.year}). {title}
-      {/[.?!]$/.test(titleText) ? ' ' : '. '}
+      {/[.?!]$/.test(titleText) ? '' : '.'}
       {journal ? (
         <>
+          {' '}
           <em>{journal}</em>.
         </>
       ) : null}

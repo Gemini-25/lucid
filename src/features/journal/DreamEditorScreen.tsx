@@ -13,7 +13,7 @@ import {
   ToggleRow,
   toast,
 } from '../../components/ui'
-import { todayKey } from '../../lib/dates'
+import { formatRelativeDate, todayKey } from '../../lib/dates'
 import { hapticSuccess } from '../../lib/platform'
 import { actions, useStore } from '../../lib/store'
 import {
@@ -33,6 +33,8 @@ import {
   TAGS_MAX,
   TITLE_MAX,
   cameFromDetail,
+  shouldReturnAfterSave,
+  dreamPath,
   effectiveDate,
   formFromDream,
   formsEqual,
@@ -102,6 +104,7 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
   const navigate = useNavigate()
   const location = useLocation()
   const fromDetail = cameFromDetail(location.state)
+  const returnAfterSave = shouldReturnAfterSave(location.state)
 
   const [boot] = useState(() => bootEditor(dream, { sessions, activeSession }))
   const [form, setForm] = useState<DreamForm>(boot.initial)
@@ -138,7 +141,7 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
   const leave = (): void => {
     if (dreamId !== null) {
       if (fromDetail) navigate(-1)
-      else navigate(`/journal/${dreamId}`, { replace: true })
+      else navigate(dreamPath(dreamId), { replace: true })
     } else if (window.history.length > 1) navigate(-1)
     else navigate('/journal', { replace: true })
   }
@@ -185,7 +188,9 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
     } else {
       toast('꿈을 기록했어요')
     }
-    navigate(`/journal/${saved.id}`, { replace: true })
+    // 수면 모드에서 메모하러 온 경우에는 원래 화면으로 돌아갑니다.
+    if (returnAfterSave && window.history.length > 1) navigate(-1)
+    else navigate(dreamPath(saved.id), { replace: true })
   }
 
   const onConfirm = (): void => {
@@ -200,6 +205,13 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
     }
     if (kind === 'leave') {
       stopDraft()
+      if (isNew) {
+        // 같은 화면이 기록에 두 번 쌓여 있으면(작성 중에 알림을 눌러 다시 들어온 경우) 뒤로 가도
+        // 이 화면이 그대로 남습니다. 그때 버린 내용이 다시 보이지 않도록 폼도 비웁니다.
+        setForm(boot.baseline)
+        setReference(boot.baseline)
+        setRestored(false)
+      }
       leave()
     }
   }
@@ -229,7 +241,11 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
         {restored ? (
           <Card tight variant="highlight" testId="editor-draft-notice">
             <div className="row-between">
-              <span className="small grow">쓰다 만 기록을 불러왔어요.</span>
+              <span className="small grow">
+                {boot.initial.date === today
+                  ? '쓰다 만 기록을 불러왔어요.'
+                  : `${formatRelativeDate(boot.initial.date)} 날짜로 쓰다 만 기록을 불러왔어요.`}
+              </span>
               <Button variant="secondary" data-testid="editor-draft-reset" onClick={() => setConfirm('reset')}>
                 새로 쓰기
               </Button>

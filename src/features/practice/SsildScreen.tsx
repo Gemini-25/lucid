@@ -114,7 +114,8 @@ function SsildRun({
   return (
     <Screen
       title="SSILD"
-      back
+      // 진행 중에 뒤로 가면 세션을 멈추고 처음 화면으로 돌아갑니다.
+      back={onStop}
       noTabBar
       testId="ssild-screen"
       footer={

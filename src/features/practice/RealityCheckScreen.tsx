@@ -130,7 +130,14 @@ export function RealityCheckScreen() {
     )
 
   return (
-    <Screen title="현실 확인" back noTabBar testId="rc-screen" footer={footer}>
+    <Screen
+      title="현실 확인"
+      // 첫 단계에서는 화면을 나가고, 그 뒤로는 이전 단계로 돌아갑니다. (기기의 뒤로 가기도 똑같이 동작해요)
+      back={step > 0 ? () => setStep((s) => Math.max(0, s - 1)) : true}
+      noTabBar
+      testId="rc-screen"
+      footer={footer}
+    >
       <StepIndicator current={step} total={STEP_TITLES.length} title={STEP_TITLES[step]} />
 
       {step === 0 && (

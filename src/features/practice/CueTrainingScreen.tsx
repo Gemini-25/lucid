@@ -157,7 +157,8 @@ function CueRun({
   return (
     <Screen
       title="소리 신호 훈련"
-      back
+      // 진행 중에 뒤로 가면 훈련을 멈추고 처음 화면으로 돌아갑니다.
+      back={onStop}
       noTabBar
       testId="cue-screen"
       footer={
@@ -365,7 +366,7 @@ export function CueTrainingScreen() {
       }
     >
       <ul className="bullets">
-        <li>신호 소리를 ‘지금 깨어 있는지 살펴보는 마음가짐’과 짝지어 두는 훈련이에요.</li>
+        <li>신호 소리와 ‘지금 깨어 있는지 살펴보는 마음가짐’을 짝지어 두는 훈련이에요.</li>
         <li>잠들기 직전에 신호를 들으면서 생각과 몸, 호흡을 알아차리는 연습을 해요.</li>
         <li>같은 소리가 새벽에 조용히 울리면, 꿈속에서 그 마음가짐을 떠올리는 데 도움이 돼요.</li>
       </ul>

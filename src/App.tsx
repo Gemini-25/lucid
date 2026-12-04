@@ -48,13 +48,18 @@ function useAppEvents(): void {
   const navigate = useNavigate()
 
   useEffect(() => {
+    // 이미 그 화면에 있으면 같은 주소를 기록에 또 쌓지 않습니다. (뒤로 가기가 헛도는 것을 막음)
+    const open = (path: string): void => {
+      const current = window.location.hash.replace(/^#/, '') || '/'
+      if (current !== path) navigate(path)
+    }
     const go = (kind: NotifKind): void => {
       const st = getState()
       if (!st.settings.onboarded) return
-      if (kind === 'rc') navigate('/practice/reality-check?from=reminder')
-      else if (kind === 'morning') navigate('/journal/new')
-      else if (kind === 'wbtb') navigate(st.activeSession ? '/sleep/wbtb' : '/sleep')
-      else if (kind === 'cue') navigate(st.activeSession ? '/sleep/active' : '/')
+      if (kind === 'rc') open('/practice/reality-check?from=reminder')
+      else if (kind === 'morning') open('/journal/new')
+      else if (kind === 'wbtb') open(st.activeSession ? '/sleep/wbtb' : '/sleep')
+      else if (kind === 'cue') open(st.activeSession ? '/sleep/active' : '/')
     }
     const offAction = onNotificationAction(go)
     const offReceived = onNotificationReceived((kind) => {
@@ -66,7 +71,7 @@ function useAppEvents(): void {
         else if (kind === 'cue') playCue(st.activeSession?.plan.cueVolume ?? st.settings.plan.cueVolume)
       }
       // 수면 모드를 켜 둔 채 WBTB 알람이 울리면 바로 안내 화면으로
-      if (kind === 'wbtb' && st.activeSession && st.activeSession.wbtbWokeAt === null) navigate('/sleep/wbtb')
+      if (kind === 'wbtb' && st.activeSession && st.activeSession.wbtbWokeAt === null) open('/sleep/wbtb')
     })
     return () => {
       offAction()
@@ -91,7 +96,13 @@ function useAppEvents(): void {
         else navigate('/', { replace: true })
         return
       }
-      // 3) 그 밖의 화면: 이전 화면으로
+      // 3) 그 밖의 화면: 화면 왼쪽 위의 뒤로 버튼과 똑같이 동작하게 합니다.
+      //    (꿈 수정 화면의 "작성 중인 내용을 버릴까요?" 확인처럼 화면마다 다른 동작을 그대로 살립니다)
+      const backButton = document.querySelector<HTMLButtonElement>('.screen-header .icon-btn[aria-label="뒤로"]')
+      if (backButton) {
+        backButton.click()
+        return
+      }
       if (window.history.length > 1) navigate(-1)
       else navigate('/', { replace: true })
     })
