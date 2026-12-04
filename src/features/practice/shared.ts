@@ -90,12 +90,26 @@ export function completeNightPractice(
   from: PracticeFrom,
   navigate: NavigateFunction,
 ): 'navigated' | 'stay' {
+  recordNightPractice(type, durationSec, from)
+  void hapticSuccess()
+  return leaveNightPractice(from, navigate)
+}
+
+/**
+ * 완료 처리 중 '기록' 부분만 합니다. (화면 이동 없음)
+ * SSILD 처럼 끝나면 그대로 잠드는 훈련은, 완료 버튼을 누르지 않아도 기록이 남고
+ * 다시 잠든 것으로 처리되도록 주기가 끝나는 순간에 이것만 먼저 부릅니다.
+ */
+export function recordNightPractice(type: 'mild' | 'ssild', durationSec: number, from: PracticeFrom): void {
   actions.logPractice(type, durationSec)
   const hasSession = getState().activeSession !== null
   if (hasSession) actions.addSessionTechnique(type)
-  void hapticSuccess()
-  if (from === 'wbtb' && hasSession) {
-    actions.markBackToSleep()
+  if (from === 'wbtb' && hasSession) actions.markBackToSleep()
+}
+
+/** 완료 처리 중 '화면 이동' 부분만 합니다. WBTB 로 깨서 온 경우에는 수면 화면으로 돌아갑니다. */
+export function leaveNightPractice(from: PracticeFrom, navigate: NavigateFunction): 'navigated' | 'stay' {
+  if (from === 'wbtb' && getState().activeSession !== null) {
     navigate('/sleep/active', { replace: true })
     return 'navigated'
   }

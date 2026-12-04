@@ -50,7 +50,7 @@ test('SSILD: 가짜 시계로 끝까지 진행하면 기록된다', async ({ pag
   await expect(page.getByTestId('ssild-screen')).toBeVisible()
   await page.getByTestId('ssild-start').click()
   await expect(page.getByTestId('ssild-phase')).toBeVisible()
-  // 빠른 주기 4회(48초) + 느린 주기 4회 × 3감각 × 20초(240초) = 288초
+  // 빠른 주기 4회(36초) + 느린 주기 4회 × 3감각 × 20초(240초) = 276초
   for (let i = 0; i < 30; i++) await page.clock.runFor(10_000)
   await expect(page.getByTestId('ssild-done')).toBeVisible()
   await page.getByTestId('ssild-done').click()

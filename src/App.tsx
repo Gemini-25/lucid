@@ -48,10 +48,12 @@ function useAppEvents(): void {
   const navigate = useNavigate()
 
   useEffect(() => {
-    // 이미 그 화면에 있으면 같은 주소를 기록에 또 쌓지 않습니다. (뒤로 가기가 헛도는 것을 막음)
+    // 이미 그 화면에 있으면 같은 화면을 기록에 또 쌓지 않고 교체합니다. (뒤로 가기가 헛도는 것을 막음)
+    // 교체도 새 이동이므로, 현실 확인처럼 '다시 시작' 해야 하는 화면은 처음부터 다시 열립니다.
     const open = (path: string): void => {
       const current = window.location.hash.replace(/^#/, '') || '/'
-      if (current !== path) navigate(path)
+      const samePage = current.split('?')[0] === path.split('?')[0]
+      navigate(path, { replace: samePage })
     }
     const go = (kind: NotifKind): void => {
       const st = getState()

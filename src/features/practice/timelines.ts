@@ -22,9 +22,9 @@ export const SENSE_HINT: Record<Sense, string> = {
   touch: '몸에 닿는 감각, 무게, 온기를 느껴 보세요',
 }
 
-/** 빠른 주기: 4번, 감각마다 4초 */
+/** 빠른 주기: 4번, 감각마다 3초 (연구에서 쓴 안내는 감각마다 2~3초) */
 export const SSILD_QUICK_CYCLES = 4
-export const SSILD_QUICK_SECONDS = 4
+export const SSILD_QUICK_SECONDS = 3
 
 export interface SsildPhase {
   kind: 'quick' | 'slow'

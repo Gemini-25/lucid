@@ -698,46 +698,49 @@ describe('SsildScreen', () => {
     expect(screen.getByTestId('ssild-cycle')).toHaveTextContent('빠른 주기 1/4')
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('시각')
     expect(screen.getByText('감은 눈 뒤의 어둠을 그저 바라보세요')).toBeInTheDocument()
-    expect(screen.getByTestId('ssild-remaining')).toHaveTextContent('4:48')
+    expect(screen.getByTestId('ssild-remaining')).toHaveTextContent('4:36')
 
     advanceSeconds(2)
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('시각')
     expect(played('tick')).toBe(1)
-    advanceSeconds(4) // 6초
+    advanceSeconds(2) // 4초
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('청각')
     expect(played('tick')).toBe(3)
-    advanceSeconds(4) // 10초
+    advanceSeconds(3) // 7초
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('촉각')
     expect(played('tick')).toBe(6)
-    advanceSeconds(4) // 14초
+    advanceSeconds(3) // 10초
     expect(screen.getByTestId('ssild-cycle')).toHaveTextContent('빠른 주기 2/4')
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('시각')
 
-    advanceSeconds(36) // 50초: 빠른 주기(48초)가 끝나고 느린 주기 시작
+    advanceSeconds(28) // 38초: 빠른 주기(36초)가 끝나고 느린 주기 시작
     expect(screen.getByTestId('ssild-cycle')).toHaveTextContent('느린 주기 1/4')
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('시각')
-    advanceSeconds(20) // 70초
+    advanceSeconds(20) // 58초
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('청각')
-    advanceSeconds(20) // 90초
+    advanceSeconds(20) // 78초
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('촉각')
 
     expect(practiceLogs()).toHaveLength(0)
-    advanceSeconds(199) // 289초: 전체 288초 종료
+    advanceSeconds(199) // 277초: 전체 276초 종료
     expect(screen.getByTestId('ssild-finish')).toBeInTheDocument()
     expect(screen.getByText(/가장 편한 자세로 돌아누워 그대로 잠드세요/)).toBeInTheDocument()
     // 단계마다 1·2·3번 틱: (1+2+3) × 8주기 = 48번, 끝날 때 종소리 한 번
     expect(played('tick')).toBe(48)
     expect(played('bell')).toBe(1)
     expect(setKeepAwake).toHaveBeenLastCalledWith(false)
-    expect(practiceLogs()).toHaveLength(0)
+    // 안내대로 완료를 누르지 않고 그대로 잠들어도 기록은 이미 남아 있어요.
+    expect(practiceLogs()).toHaveLength(1)
+    expect(screen.getByTestId('ssild-recorded')).toBeInTheDocument()
 
     advanceSeconds(5)
     expect(played('bell')).toBe(1)
     await tap(user, 'ssild-done')
+    // 완료를 눌러도 두 번 기록되지 않아요.
     const logs = practiceLogs()
     expect(logs).toHaveLength(1)
     expect(logs[0].type).toBe('ssild')
-    expect(logs[0].durationSec).toBe(288)
+    expect(logs[0].durationSec).toBe(276)
     expect(screen.getByTestId('ssild-complete')).toBeInTheDocument()
 
     await tapButton(user, '훈련으로 돌아가기')
@@ -752,9 +755,9 @@ describe('SsildScreen', () => {
     expect(screen.getByRole('button', { name: '6회' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTestId('ssild-total')).toHaveTextContent('약 10분')
     await user.click(screen.getByTestId('ssild-start'))
-    // 48초 + 6 × 3 × 30초 = 588초
-    expect(screen.getByTestId('ssild-remaining')).toHaveTextContent('9:48')
-    advanceSeconds(50)
+    // 36초 + 6 × 3 × 30초 = 576초
+    expect(screen.getByTestId('ssild-remaining')).toHaveTextContent('9:36')
+    advanceSeconds(38)
     expect(screen.getByTestId('ssild-cycle')).toHaveTextContent('느린 주기 1/6')
   })
 
@@ -771,9 +774,8 @@ describe('SsildScreen', () => {
     expect(played('tick')).toBe(1)
 
     await user.click(screen.getByRole('button', { name: '계속' }))
-    advanceSeconds(1) // 진행 시간 3초
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('시각')
-    advanceSeconds(2) // 진행 시간 5초
+    advanceSeconds(2) // 진행 시간 4초
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('청각')
     expect(played('tick')).toBe(3)
   })
@@ -781,7 +783,7 @@ describe('SsildScreen', () => {
   it('일시정지한 채 오래 두면 화면이 꺼질 수 있게 풀고, 계속하면 다시 켜 둬요', async () => {
     const user = fakeUser()
     renderAt('/practice/ssild')
-    // 전체 588초짜리 세션 (48초 + 6 × 3 × 30초)
+    // 전체 576초짜리 세션 (36초 + 6 × 3 × 30초)
     await user.click(screen.getByRole('button', { name: '6회' }))
     await user.click(screen.getByRole('button', { name: '30초' }))
     await user.click(screen.getByTestId('ssild-start'))
@@ -827,10 +829,23 @@ describe('SsildScreen', () => {
     expect(screen.getByTestId('ssild-start')).toBeInTheDocument()
     expect(practiceLogs()).toHaveLength(0)
     expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+
+    // 그만하기 자리에 시작 버튼이 나타나므로, 연달아 눌러도 곧바로 다시 시작되지 않아요.
+    expect(screen.getByTestId('ssild-start')).toBeDisabled()
+    await user.click(screen.getByTestId('ssild-start'))
+    expect(screen.queryByTestId('ssild-run')).not.toBeInTheDocument()
+
     const ticks = played('tick')
     advanceSeconds(30)
     expect(played('tick')).toBe(ticks)
     expect(played('bell')).toBe(0)
+
+    // 잠금이 풀린 뒤에는 처음부터 다시 시작할 수 있어요.
+    await tap(user, 'ssild-start')
+    expect(screen.getByTestId('ssild-cycle')).toHaveTextContent('빠른 주기 1/4')
+    expect(screen.getByTestId('ssild-remaining')).toHaveTextContent('4:36')
+    advance(100)
+    expect(played('tick')).toBe(ticks + 1)
   })
 
   it('앱이 백그라운드에 있다가 돌아와도 흐른 시간에 맞는 단계를 보여 줘요', async () => {
@@ -838,7 +853,7 @@ describe('SsildScreen', () => {
     renderAt('/practice/ssild')
     await user.click(screen.getByTestId('ssild-start'))
     advanceSeconds(1)
-    resumeAfter(60_000) // 61초: 느린 주기 1 의 시각(48~68초)
+    resumeAfter(50_000) // 51초: 느린 주기 1 의 시각(36~56초)
     expect(screen.getByTestId('ssild-cycle')).toHaveTextContent('느린 주기 1/4')
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('시각')
     const ticks = played('tick')
@@ -850,7 +865,9 @@ describe('SsildScreen', () => {
     advanceSeconds(5)
     expect(played('bell')).toBe(0)
 
-    // 그래도 완료를 누르면 평소처럼 기록돼요.
+    // 뒤늦게 알게 된 경우에는 저절로 기록하지 않고, 완료를 눌렀을 때 기록해요.
+    expect(practiceLogs()).toHaveLength(0)
+    expect(screen.queryByTestId('ssild-recorded')).not.toBeInTheDocument()
     await tap(user, 'ssild-done')
     expect(practiceLogs().map((p) => p.type)).toEqual(['ssild'])
   })
@@ -861,7 +878,11 @@ describe('SsildScreen', () => {
     const user = fakeUser()
     renderAt('/practice/ssild?from=wbtb')
     await user.click(screen.getByTestId('ssild-start'))
-    advanceSeconds(289)
+    advanceSeconds(277)
+    // 주기가 끝나는 순간, 완료를 누르지 않아도 다시 잠든 것으로 기록해요.
+    expect(getState().activeSession?.backToSleepAt).not.toBeNull()
+    expect(getState().activeSession?.techniques).toContain('ssild')
+    expect(practiceLogs().map((p) => p.type)).toEqual(['ssild'])
     await tap(user, 'ssild-done')
     const session = getState().activeSession
     expect(session?.techniques).toContain('ssild')
@@ -875,7 +896,7 @@ describe('SsildScreen', () => {
     const user = fakeUser()
     renderAt('/practice/ssild?from=sleep')
     await user.click(screen.getByTestId('ssild-start'))
-    advanceSeconds(289)
+    advanceSeconds(277)
     await tap(user, 'ssild-done')
     expect(screen.getByTestId('ssild-complete')).toBeInTheDocument()
     expect(getState().activeSession?.techniques).toContain('ssild')
@@ -1102,10 +1123,18 @@ describe('CueTrainingScreen', () => {
     expect(getState().activeSession).not.toBeNull()
     expect(screen.getByTestId('cue-session-note')).toBeInTheDocument()
     expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+
+    // 그만하기 자리에 훈련 시작 버튼이 나타나므로, 연달아 눌러도 한밤중에 신호가 다시 울리지 않아요.
     const cues = played('cue')
+    expect(screen.getByTestId('cue-start')).toBeDisabled()
+    await user.click(screen.getByTestId('cue-start'))
+    expect(screen.queryByTestId('cue-stop')).not.toBeInTheDocument()
+    expect(played('cue')).toBe(cues)
+
     advanceSeconds(400)
     expect(played('cue')).toBe(cues)
     expect(practiceLogs()).toHaveLength(0)
+    expect(screen.getByTestId('cue-start')).toBeEnabled()
   })
 
   it('백그라운드에서 놓친 신호는 다시 울리지 않고 가장 최근 것만 울려요', async () => {
@@ -1248,21 +1277,21 @@ describe('CueTrainingScreen', () => {
 /* ------------------------------ 진행표 ------------------------------ */
 
 describe('timelines', () => {
-  it('SSILD: 빠른 주기 4번(감각마다 4초) 뒤에 느린 주기가 이어져요', () => {
+  it('SSILD: 빠른 주기 4번(감각마다 3초) 뒤에 느린 주기가 이어져요', () => {
     const t = buildSsildTimeline(4, 20)
     expect(t.phases).toHaveLength(24)
-    expect(t.totalMs).toBe(288_000)
+    expect(t.totalMs).toBe(276_000)
     expect(t.phases[0]).toMatchObject({ kind: 'quick', cycle: 1, cycleCount: 4, sense: 'sight', ticks: 1, startMs: 0 })
-    expect(t.phases[2]).toMatchObject({ sense: 'touch', ticks: 3, startMs: 8_000, endMs: 12_000 })
-    expect(t.phases[12]).toMatchObject({ kind: 'slow', cycle: 1, sense: 'sight', startMs: 48_000, endMs: 68_000 })
+    expect(t.phases[2]).toMatchObject({ sense: 'touch', ticks: 3, startMs: 6_000, endMs: 9_000 })
+    expect(t.phases[12]).toMatchObject({ kind: 'slow', cycle: 1, sense: 'sight', startMs: 36_000, endMs: 56_000 })
     expect(ssildPhaseIndexAt(t, -5)).toBe(0)
-    expect(ssildPhaseIndexAt(t, 3_999)).toBe(0)
-    expect(ssildPhaseIndexAt(t, 4_000)).toBe(1)
-    expect(ssildPhaseIndexAt(t, 287_999)).toBe(23)
-    expect(ssildPhaseIndexAt(t, 288_000)).toBe(24)
-    expect(buildSsildTimeline(6, 30).totalMs).toBe(588_000)
+    expect(ssildPhaseIndexAt(t, 2_999)).toBe(0)
+    expect(ssildPhaseIndexAt(t, 3_000)).toBe(1)
+    expect(ssildPhaseIndexAt(t, 275_999)).toBe(23)
+    expect(ssildPhaseIndexAt(t, 276_000)).toBe(24)
+    expect(buildSsildTimeline(6, 30).totalMs).toBe(576_000)
     // 이상한 값이 들어와도 멈추지 않아요.
-    expect(buildSsildTimeline(Number.NaN, Number.NaN).totalMs).toBe(288_000)
+    expect(buildSsildTimeline(Number.NaN, Number.NaN).totalMs).toBe(276_000)
   })
 
   it('소리 신호 훈련: 전체는 20분, 짧은 훈련은 6분이 조금 안 돼요', () => {

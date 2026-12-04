@@ -228,6 +228,11 @@ export function CueTrainingScreen() {
   const [timeline, setTimeline] = useState<CueTimeline | null>(null)
   const [runKey, setRunKey] = useState(0)
   const [sessionSkipped, setSessionSkipped] = useState(false)
+  /** 진행 중에 그만둔 횟수 */
+  const [stops, setStops] = useState(0)
+  // 그만하기 자리에 훈련 시작 버튼이 다시 나타나므로, 연달아 눌러도 곧바로 다시 시작되지 않게 잠깐 잠가 둡니다.
+  const restartArmed = useArmed(stops)
+  const canStart = stops === 0 || restartArmed
   const previewStopRef = useRef<(() => void) | null>(null)
   const mountedRef = useRef(true)
   /** 알림 권한을 확인하는 동안 버튼이 다시 눌리지 않게 합니다 */
@@ -323,7 +328,10 @@ export function CueTrainingScreen() {
     [navigate],
   )
 
-  const handleStop = useCallback(() => setView('intro'), [])
+  const handleStop = useCallback(() => {
+    setStops((n) => n + 1)
+    setView('intro')
+  }, [])
   const handleSessionSkipped = useCallback(() => setSessionSkipped(true), [])
 
   if (view === 'run' && timeline) {
@@ -391,7 +399,15 @@ export function CueTrainingScreen() {
       noTabBar
       testId="cue-screen"
       footer={
-        <Button block size="lg" icon={<IconPlay />} onClick={start} data-testid="cue-start">
+        <Button
+          block
+          size="lg"
+          className="practice-hold"
+          disabled={!canStart}
+          icon={<IconPlay />}
+          onClick={start}
+          data-testid="cue-start"
+        >
           훈련 시작
         </Button>
       }

@@ -8,10 +8,10 @@ import { IconCheck, IconMoon, IconPause, IconPlay } from '../../components/icons
 import { Badge, Button, Card, ProgressRing, Screen, Segmented, useNow } from '../../components/ui'
 import { playSound, playTicks, stopAllSounds } from '../../lib/audio'
 import { formatClock } from '../../lib/dates'
-import { hapticBuzz } from '../../lib/platform'
+import { hapticBuzz, hapticSuccess } from '../../lib/platform'
 import { useStore } from '../../lib/store'
 import { CompletionView, NightDoneFooter } from './parts'
-import { completeNightPractice, useArmed, useIdle, useKeepAwake, usePracticeFrom } from './shared'
+import { leaveNightPractice, recordNightPractice, useArmed, useIdle, useKeepAwake, usePracticeFrom } from './shared'
 import {
   SENSE_HINT,
   SENSE_LABEL,
@@ -186,7 +186,14 @@ export function SsildScreen() {
   const [view, setView] = useState<View>('intro')
   const [timeline, setTimeline] = useState<SsildTimeline | null>(null)
   const [runKey, setRunKey] = useState(0)
+  /** 진행 중에 그만둔 횟수 */
+  const [stops, setStops] = useState(0)
   const loggedRef = useRef(false)
+  /** 주기가 제시간에 끝나서, 완료를 누르기 전에 이미 기록을 남겼는지 */
+  const [autoRecorded, setAutoRecorded] = useState(false)
+  // 그만하기 자리에 시작 버튼이 다시 나타나므로, 연달아 눌러도 곧바로 다시 시작되지 않게 잠깐 잠가 둡니다.
+  const restartArmed = useArmed(stops)
+  const canStart = stops === 0 || restartArmed
 
   // 화면을 떠날 때 울리던 소리를 모두 멈춥니다.
   useEffect(() => {
@@ -197,27 +204,44 @@ export function SsildScreen() {
 
   const start = (): void => {
     loggedRef.current = false
+    setAutoRecorded(false)
     setTimeline(preview)
     setRunKey((k) => k + 1)
     setView('run')
   }
 
-  const handleFinished = useCallback((onTime: boolean) => {
-    // 앱을 떠났다가 한참 뒤(예: 다음 날 아침)에 돌아왔을 때 뒤늦게 종이 울리지 않게 합니다.
-    if (onTime) {
-      playSound('bell')
-      void hapticBuzz(400)
-    }
-    setView('finish')
+  const handleFinished = useCallback(
+    (onTime: boolean) => {
+      // 앱을 떠났다가 한참 뒤(예: 다음 날 아침)에 돌아왔을 때 뒤늦게 종이 울리지 않게 합니다.
+      if (onTime) {
+        playSound('bell')
+        void hapticBuzz(400)
+        // 안내대로 완료를 누르지 않고 그대로 잠들어도 기록이 남고, 다시 잠든 것으로 처리되게 합니다.
+        if (!loggedRef.current && timeline) {
+          loggedRef.current = true
+          recordNightPractice('ssild', Math.round(timeline.totalMs / 1000), from)
+          setAutoRecorded(true)
+        }
+      }
+      setView('finish')
+    },
+    [timeline, from],
+  )
+
+  const handleStop = useCallback(() => {
+    setStops((n) => n + 1)
+    setView('intro')
   }, [])
 
-  const handleStop = useCallback(() => setView('intro'), [])
-
   const complete = (): void => {
-    if (loggedRef.current || !timeline) return
-    loggedRef.current = true
-    const result = completeNightPractice('ssild', Math.round(timeline.totalMs / 1000), from, navigate)
-    if (result === 'stay') setView('done')
+    if (!timeline) return
+    if (!loggedRef.current) {
+      // 제시간에 끝나지 않아(앱을 떠났다가 돌아온 경우) 아직 기록하지 않았다면 지금 기록합니다.
+      loggedRef.current = true
+      recordNightPractice('ssild', Math.round(timeline.totalMs / 1000), from)
+    }
+    void hapticSuccess()
+    if (leaveNightPractice(from, navigate) === 'stay') setView('done')
   }
 
   if (view === 'run' && timeline) {
@@ -250,6 +274,11 @@ export function SsildScreen() {
           </div>
           <h2 className="display">주기를 모두 마쳤어요</h2>
           <p className="muted">이제 가장 편한 자세로 돌아누워 그대로 잠드세요. 더는 아무것도 하지 않아도 돼요.</p>
+          {autoRecorded ? (
+            <p className="tiny faint" data-testid="ssild-recorded">
+              훈련은 이미 기록했어요. 화면은 그대로 두어도 괜찮아요.
+            </p>
+          ) : null}
           {from === 'wbtb' && activeSession ? (
             <p className="tiny faint">완료를 누르면 수면 화면으로 돌아가요.</p>
           ) : null}
@@ -285,7 +314,15 @@ export function SsildScreen() {
       noTabBar
       testId="ssild-screen"
       footer={
-        <Button block size="lg" icon={<IconPlay />} onClick={start} data-testid="ssild-start">
+        <Button
+          block
+          size="lg"
+          className="practice-hold"
+          disabled={!canStart}
+          icon={<IconPlay />}
+          onClick={start}
+          data-testid="ssild-start"
+        >
           시작
         </Button>
       }

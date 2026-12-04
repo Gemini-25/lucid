@@ -83,7 +83,7 @@ export function MildScreen() {
     setEditing(true)
   }
 
-  // Modal 은 onClose 가 바뀔 때마다 포커스를 다시 잡으므로, 입력 중에 포커스를 뺏기지 않게 고정해 둡니다.
+  // 입력하는 동안 다시 그려져도 같은 함수를 넘기도록 고정해 둡니다.
   const closeEditor = useCallback(() => setEditing(false), [])
 
   const savePhrase = (value: string): void => {
