@@ -62,6 +62,8 @@ function useAppEvents(): void {
       else if (kind === 'morning') open('/journal/new')
       else if (kind === 'wbtb') open(st.activeSession ? '/sleep/wbtb' : '/sleep')
       else if (kind === 'cue') open(st.activeSession ? '/sleep/active' : '/')
+      // 'refill'(알림이 곧 끝난다는 안내)은 앱이 열리는 것만으로 다시 예약되므로 홈을 보여 줍니다.
+      else if (kind === 'refill') open('/')
     }
     const offAction = onNotificationAction(go)
     const offReceived = onNotificationReceived((kind) => {

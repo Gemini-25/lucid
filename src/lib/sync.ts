@@ -18,10 +18,11 @@ function sessionKey(s: SleepSession | null): string {
 
 /** 모든 알림을 지금 상태에 맞게 다시 예약합니다. (권한을 방금 허용받았을 때 등) */
 export async function resyncAll(): Promise<void> {
-  const st = getState()
   try {
-    await syncDailyReminders(st.settings)
-    await syncSleepSession(st.activeSession)
+    // 단계마다 그 순간의 상태를 읽습니다. (앞 단계를 기다리는 사이에 세션이 끝났다면,
+    // 예전 세션의 알람을 다시 예약해 '유령 알람' 이 남는 일을 막기 위함)
+    await syncDailyReminders(getState().settings)
+    await syncSleepSession(getState().activeSession)
   } catch (e) {
     console.warn('[sync] 재예약 실패', e)
   }
@@ -71,7 +72,7 @@ export function startSync(): () => void {
     }
   })
 
-  // 앱으로 돌아올 때 7일치 예약 창을 다시 채웁니다 (10분에 한 번까지만).
+  // 앱으로 돌아올 때 2주 치 예약 창을 다시 채웁니다 (10분에 한 번까지만).
   const offResume = onAppResume(() => {
     // 앱을 끄지 않고 하루 넘게 둔 경우에도 끝내지 않은 지난밤 세션을 정리합니다.
     actions.expireStaleSession()

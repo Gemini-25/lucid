@@ -54,15 +54,42 @@ describe('알림 예약 (브라우저 백엔드)', () => {
     await syncDailyReminders(DEFAULT_SETTINGS, now)
     const first = pending().filter((n) => n.kind === 'rc' || n.kind === 'morning')
     const rcCount = first.filter((n) => n.kind === 'rc').length
-    expect(rcCount).toBeGreaterThan(40)
+    // 하루 8번 × 2주 치 (오늘은 정오 이후 것만)
+    expect(rcCount).toBeGreaterThan(8 * 13)
+    expect(rcCount).toBeLessThanOrEqual(8 * 14)
     expect(first.filter((n) => n.kind === 'morning')).toHaveLength(14)
-    expect(first.every((n) => !n.exact)).toBe(true)
+    // 설정한 시각에 맞춰 울리도록 정확 알람으로 예약한다
+    expect(first.every((n) => n.exact)).toBe(true)
     expect(first.find((n) => n.kind === 'rc')!.channelId).toBe(CHANNEL.rc)
     await syncDailyReminders(DEFAULT_SETTINGS, now)
     expect(pending().filter((n) => n.kind === 'rc')).toHaveLength(rcCount)
     const summary = await getPendingSummary()
     expect(summary.rc).toBe(rcCount)
     expect(summary.morning).toBe(14)
+  })
+
+  it('예약이 끝나기 전날 낮에 안내 알림을 하나 걸어 둔다', async () => {
+    const now = new Date(2026, 11, 4, 12, 0)
+    await syncDailyReminders(DEFAULT_SETTINGS, now)
+    const notice = pending().filter((n) => n.kind === 'refill')
+    expect(notice).toHaveLength(1)
+    expect(notice[0].id).toBe(ID.refill)
+    // 마지막으로 예약된 현실 확인 알림과 같은 날 정오
+    const lastRc = Math.max(...pending().filter((n) => n.kind === 'rc').map((n) => n.at))
+    const noticeAt = new Date(notice[0].at)
+    expect(noticeAt.getHours()).toBe(12)
+    expect(noticeAt.toDateString()).toBe(new Date(lastRc).toDateString())
+    expect(noticeAt.toDateString()).toBe(new Date(2026, 11, 17).toDateString())
+
+    // 다시 예약하면 안내도 뒤로 밀린다 (앱을 열 때마다 새로 채워지므로)
+    await syncDailyReminders(DEFAULT_SETTINGS, new Date(2026, 11, 6, 9, 0))
+    const moved = pending().filter((n) => n.kind === 'refill')
+    expect(moved).toHaveLength(1)
+    expect(new Date(moved[0].at).toDateString()).toBe(new Date(2026, 11, 19).toDateString())
+
+    // 받을 알림이 없으면 안내도 없다
+    await syncDailyReminders({ ...DEFAULT_SETTINGS, rcEnabled: false, morningEnabled: false }, now)
+    expect(pending().filter((n) => n.kind === 'refill')).toHaveLength(0)
   })
 
   it('온보딩 전에는 예약하지 않는다', async () => {
@@ -128,6 +155,31 @@ describe('알림 예약 (브라우저 백엔드)', () => {
     // 시각을 모르면 걸러 내지 않는다
     expect(isReplayedTap(3000, null)).toBe(false)
     expect(isReplayedTap(3000, null)).toBe(false)
+  })
+
+  it('그사이 다른 알림을 눌렀어도, 예전에 처리한 탭은 다시 처리하지 않는다', () => {
+    // 아침 알림 A 를 눌러 앱을 열고, 낮에 현실 확인 알림 B 를 누른 뒤, 앱이 다시 만들어지며 A 가 또 전달되는 경우
+    expect(isReplayedTap(2000, 1_700_000_000_000)).toBe(false)
+    expect(isReplayedTap(1003, 1_700_020_000_000)).toBe(false)
+    expect(isReplayedTap(2000, 1_700_000_000_000)).toBe(true)
+    expect(isReplayedTap(1003, 1_700_020_000_000)).toBe(true)
+  })
+
+  it('예전 형식(탭 하나만 기억)으로 저장된 값도 이어서 쓴다', () => {
+    localStorage.setItem('lucid.lastTap.v1', '3000|1700000000000')
+    expect(isReplayedTap(3000, 1_700_000_000_000)).toBe(true)
+    expect(isReplayedTap(3001, 1_700_000_300_000)).toBe(false)
+    expect(JSON.parse(localStorage.getItem('lucid.lastTap.v1') ?? '[]')).toEqual([
+      '3000|1700000000000',
+      '3001|1700000300000',
+    ])
+  })
+
+  it('처리한 탭 기록은 최근 200건만 보관한다', () => {
+    for (let i = 0; i < 230; i++) isReplayedTap(1000 + (i % 100), 1_700_000_000_000 + i)
+    const stored = JSON.parse(localStorage.getItem('lucid.lastTap.v1') ?? '[]') as string[]
+    expect(stored).toHaveLength(200)
+    expect(stored[stored.length - 1]).toBe(`${1000 + (229 % 100)}|${1_700_000_000_000 + 229}`)
   })
 
   it('알림 탭 이벤트: 리스너 등록 전 이벤트도 전달된다', () => {

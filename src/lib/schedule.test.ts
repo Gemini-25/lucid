@@ -10,8 +10,11 @@ import {
   WBTB_RING_GAP_MINUTES,
   allCueIds,
   allRealityCheckIds,
+  allMorningIds,
+  allWbtbIds,
   buildMorningSchedule,
   buildRealityCheckSchedule,
+  buildRefillNotice,
   buildSleepSchedule,
   realityCheckTimesForDay,
   seededRng,
@@ -63,7 +66,7 @@ describe('buildRealityCheckSchedule', () => {
     expect(buildRealityCheckSchedule(now, { ...rc, rcEnabled: false })).toEqual([])
   })
 
-  it('미래 시각만, 고유한 ID 로, 7일치를 만든다', () => {
+  it('미래 시각만, 고유한 ID 로, 2주 치를 만든다', () => {
     const plan = buildRealityCheckSchedule(now, rc)
     expect(plan.length).toBeGreaterThan(8 * (RC_DAYS_AHEAD - 1))
     expect(plan.length).toBeLessThanOrEqual(8 * RC_DAYS_AHEAD)
@@ -94,6 +97,69 @@ describe('buildRealityCheckSchedule', () => {
     }
     const lists = [...byDay.values()].map((l) => l.join(','))
     expect(new Set(lists).size).toBeGreaterThan(1)
+  })
+})
+
+describe('서머타임이 바뀌는 날', () => {
+  it('현실 확인 알림이 설정한 시간대(벽시계 기준)를 벗어나지 않는다', () => {
+    const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env
+    const before = env.TZ
+    env.TZ = 'Europe/Berlin'
+    try {
+      // 시간대가 실제로 바뀌었는지 먼저 확인합니다. (겨울 UTC+1, 여름 UTC+2)
+      expect(new Date(2026, 0, 15, 12).getTimezoneOffset()).toBe(-60)
+      expect(new Date(2026, 5, 15, 12).getTimezoneOffset()).toBe(-120)
+      // 2026-03-29: 한 시간이 사라지는 날, 2026-10-25: 한 시간이 반복되는 날
+      for (const d of [new Date(2026, 2, 29), new Date(2026, 9, 25), new Date(2026, 5, 1)]) {
+        for (const rng of [() => 0, () => 0.999999, seededRng(String(d.getTime()))]) {
+          const times = realityCheckTimesForDay(d, '09:00', '21:00', 8, rng)
+          expect(times).toHaveLength(8)
+          for (const t of times) {
+            expect(t.getDate()).toBe(d.getDate())
+            const minutes = t.getHours() * 60 + t.getMinutes()
+            expect(minutes).toBeGreaterThanOrEqual(9 * 60)
+            expect(minutes).toBeLessThanOrEqual(21 * 60)
+          }
+        }
+      }
+    } finally {
+      if (before === undefined) delete env.TZ
+      else env.TZ = before
+    }
+  })
+})
+
+describe('알림 ID 와 예약 기간', () => {
+  it('종류별 ID 범위가 겹치지 않는다', () => {
+    const rcIds = allRealityCheckIds()
+    expect(rcIds).toHaveLength(RC_DAYS_AHEAD * RC_MAX_PER_DAY)
+    expect(Math.max(...rcIds)).toBeLessThan(ID.morningBase)
+    expect(Math.max(...allMorningIds())).toBeLessThan(ID.refill)
+    expect(ID.refill).toBeLessThan(ID.wbtbBase)
+    expect(Math.max(...allWbtbIds())).toBeLessThan(ID.cueBase)
+    expect(Math.max(...allCueIds())).toBeLessThan(ID.test)
+    const all = [...rcIds, ...allMorningIds(), ID.refill, ...allWbtbIds(), ...allCueIds()]
+    expect(new Set(all).size).toBe(all.length)
+  })
+
+  it('가장 많이 예약해도 안드로이드의 앱당 알람 한도(500개)보다 충분히 적다', () => {
+    const now = new Date(2026, 11, 4, 0, 0)
+    const rcMax = buildRealityCheckSchedule(now, { ...rc, rcPerDay: 15, rcStart: '06:00', rcEnd: '23:00' }).length
+    const total = rcMax + MORNING_DAYS_AHEAD + 1 + WBTB_RINGS + 12
+    expect(rcMax).toBe(15 * RC_DAYS_AHEAD)
+    expect(total).toBeLessThan(300)
+  })
+
+  it('예약이 끝나는 날 정오에 안내 알림을 둔다', () => {
+    const now = new Date(2026, 11, 4, 22, 30)
+    const notice = buildRefillNotice(now, { rcEnabled: true, morningEnabled: false })
+    expect(notice).not.toBeNull()
+    expect(notice!.id).toBe(ID.refill)
+    expect(notice!.at.getTime()).toBe(new Date(2026, 11, 17, 12, 0).getTime())
+    const lastRc = buildRealityCheckSchedule(now, rc).at(-1)!
+    expect(toDateKey(lastRc.at)).toBe(toDateKey(notice!.at))
+    expect(buildRefillNotice(now, { rcEnabled: false, morningEnabled: true })).not.toBeNull()
+    expect(buildRefillNotice(now, { rcEnabled: false, morningEnabled: false })).toBeNull()
   })
 })
 

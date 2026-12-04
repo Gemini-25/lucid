@@ -247,9 +247,10 @@ export const actions = {
 
   /** 모든 데이터 삭제 (온보딩부터 다시) */
   resetAll(): void {
-    // 화면이 따로 보관하는 임시 값(작성 중이던 꿈 초안 등)도 함께 지웁니다.
+    // 화면이 따로 보관하는 임시 값(작성 중이던 꿈 초안)도 함께 지웁니다.
+    // 처리한 알림 탭 기록(lucid.lastTap.v1)은 남겨 둡니다. 지우면 예전 탭이 다시 처리될 수 있습니다.
     try {
-      for (const key of ['lucid.draft.v1', 'lucid.lastTap.v1']) window.localStorage.removeItem(key)
+      window.localStorage.removeItem('lucid.draft.v1')
     } catch {
       // 저장소를 쓸 수 없는 환경이면 건너뜁니다.
     }

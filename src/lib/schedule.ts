@@ -8,8 +8,12 @@ export type Rng = () => number
 
 export const MINUTE = 60_000
 
-/** 현실 확인 알림을 미리 예약해 두는 일수 */
-export const RC_DAYS_AHEAD = 7
+/**
+ * 현실 확인 알림을 미리 예약해 두는 일수.
+ * 알림은 앱이 열릴 때만 다시 채워지므로, 앱을 열지 않고 알림만 보며 지내도 한동안 끊기지 않게 2주 치를 잡아 둡니다.
+ * (하루 최대 15개 × 14일 = 210개로, 안드로이드의 앱당 알람 한도 500개 안쪽입니다)
+ */
+export const RC_DAYS_AHEAD = 14
 /** 하루 최대 알림 수 (ID 배정 폭) */
 export const RC_MAX_PER_DAY = 20
 
@@ -30,13 +34,15 @@ export function realityCheckTimesForDay(
   const startMin = minutesOfDay(startHHMM, 9 * 60)
   let endMin = minutesOfDay(endHHMM, 21 * 60)
   if (endMin <= startMin) endMin += 24 * 60
-  const base = startOfDay(day).getTime()
   const slot = (endMin - startMin) / n
   const out: Date[] = []
   for (let i = 0; i < n; i++) {
     const r = Math.min(0.999999, Math.max(0, rng()))
     const offset = startMin + slot * (i + 0.15 + r * 0.7)
-    out.push(new Date(base + Math.round(offset) * MINUTE))
+    // 벽시계 기준으로 시각을 만듭니다. (서머타임이 바뀌는 날에도 설정한 시간대를 벗어나지 않게)
+    const at = startOfDay(day)
+    at.setHours(0, Math.round(offset), 0, 0)
+    out.push(at)
   }
   return out
 }
@@ -49,6 +55,8 @@ export interface PlannedNotification {
 export const ID = {
   rcBase: 1000,
   morningBase: 2000,
+  /** 예약해 둔 알림이 곧 끝난다는 안내 (하나뿐) */
+  refill: 2900,
   wbtbBase: 3000,
   cueBase: 4000,
   test: 9000,
@@ -56,7 +64,11 @@ export const ID = {
 
 export const MORNING_DAYS_AHEAD = 14
 export const WBTB_RINGS = 3
-/** 도즈(Doze) 모드에서는 앱당 약 9분에 한 번만 알람이 허용되므로 여유 있게 5분 간격 */
+/**
+ * 못 듣고 지나쳤을 때를 위한 다시 울림 간격.
+ * 안드로이드 8~11 의 도즈(Doze) 모드에서는 앱당 약 9분에 한 번만 알람이 허용되어,
+ * 그 기기들에서는 두 번째·세 번째 알람이 약 9분·18분 뒤로 밀려 울립니다. (12 이상은 5분 간격 그대로)
+ */
 export const WBTB_RING_GAP_MINUTES = 5
 export const CUE_MAX = 50
 
@@ -140,6 +152,20 @@ export function buildMorningSchedule(
     d++
   }
   return out
+}
+
+/**
+ * 예약해 둔 알림이 끝나기 전날 낮에 보내는 안내 알림 시각.
+ * 알림은 앱이 열릴 때만 다시 채워지므로, 오래 열지 않으면 조용히 멈추는 대신 한 번 알려 줍니다.
+ * 받을 알림이 없으면 null.
+ */
+export function buildRefillNotice(
+  now: Date,
+  settings: Pick<Settings, 'rcEnabled' | 'morningEnabled'>,
+): PlannedNotification | null {
+  if (!settings.rcEnabled && !settings.morningEnabled) return null
+  const lastDay = addDays(startOfDay(now), RC_DAYS_AHEAD - 1)
+  return { id: ID.refill, at: atTime(lastDay, '12:00') }
 }
 
 export interface SleepSchedule {

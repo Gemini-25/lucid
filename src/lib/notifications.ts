@@ -16,11 +16,12 @@ import {
   allWbtbIds,
   buildMorningSchedule,
   buildRealityCheckSchedule,
+  buildRefillNotice,
   buildSleepSchedule,
 } from './schedule'
 import type { CueVolume, Settings, SleepSession } from './types'
 
-export type NotifKind = 'rc' | 'morning' | 'wbtb' | 'cue' | 'test'
+export type NotifKind = 'rc' | 'morning' | 'wbtb' | 'cue' | 'test' | 'refill'
 export type NotifPermission = 'granted' | 'denied' | 'prompt'
 
 /** 채널 ID. android/app/src/main/java/com/lucid/dreamapp/NotificationChannels.java 와 반드시 같아야 합니다. */
@@ -53,7 +54,7 @@ interface Planned {
   title: string
   body: string
   channelId: string
-  /** 정확한 시각이 필요한 알림 (WBTB, 소리 신호) */
+  /** 정확한 시각에 울려야 하는지. (아니면 시스템이 최대 1시간까지 늦출 수 있습니다) */
   exact: boolean
 }
 
@@ -80,6 +81,7 @@ const receivedListeners = new Set<ActionListener>()
 let bufferedAction: { kind: NotifKind; id: number } | null = null
 
 function kindFromId(id: number): NotifKind | null {
+  if (id === ID.refill) return 'refill'
   if (id >= ID.rcBase && id < ID.morningBase) return 'rc'
   if (id >= ID.morningBase && id < ID.wbtbBase) return 'morning'
   if (id >= ID.wbtbBase && id < ID.cueBase) return 'wbtb'
@@ -90,7 +92,7 @@ function kindFromId(id: number): NotifKind | null {
 
 function resolveKind(id: number, extra: unknown): NotifKind | null {
   const k = (extra as { kind?: unknown } | null | undefined)?.kind
-  if (k === 'rc' || k === 'morning' || k === 'wbtb' || k === 'cue' || k === 'test') return k
+  if (k === 'rc' || k === 'morning' || k === 'wbtb' || k === 'cue' || k === 'test' || k === 'refill') return k
   return kindFromId(id)
 }
 
@@ -335,14 +337,33 @@ function enqueue<T>(fn: () => Promise<T>): Promise<T> {
 let listenersReady = false
 
 const LAST_TAP_KEY = 'lucid.lastTap.v1'
+const TAP_HISTORY_MAX = 200
 
-/** 직전에 처리한 탭과 같은 알림이면 true (같은 ID 라도 예약 시각이 다르면 새 알림) */
+function readTapHistory(): string[] {
+  const raw = window.localStorage.getItem(LAST_TAP_KEY)
+  if (!raw) return []
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (Array.isArray(parsed)) return parsed.filter((v): v is string => typeof v === 'string')
+  } catch {
+    // 예전 형식(문자열 하나)이면 아래에서 그대로 한 건으로 봅니다.
+  }
+  return [raw]
+}
+
+/**
+ * 이미 처리한 알림 탭이면 true. (같은 ID 라도 예약 시각이 다르면 새 알림)
+ * 안드로이드는 액티비티를 다시 만들 때 그 액티비티를 처음 띄운 인텐트를 다시 전달하므로,
+ * 한참 전에 누른 알림이 다시 '눌린' 것처럼 들어올 수 있습니다. 최근에 처리한 탭을 기억해 두고 걸러 냅니다.
+ */
 export function isReplayedTap(id: number, at: number | null): boolean {
   if (at === null) return false
   const key = `${id}|${at}`
   try {
-    if (window.localStorage.getItem(LAST_TAP_KEY) === key) return true
-    window.localStorage.setItem(LAST_TAP_KEY, key)
+    const history = readTapHistory()
+    if (history.includes(key)) return true
+    history.push(key)
+    window.localStorage.setItem(LAST_TAP_KEY, JSON.stringify(history.slice(-TAP_HISTORY_MAX)))
   } catch {
     // 저장소를 못 쓰면 걸러 내지 않습니다.
   }
@@ -433,7 +454,11 @@ export async function openExactAlarmSettings(): Promise<'granted' | 'denied'> {
 /** 현실 확인 + 아침 일기 알림을 설정에 맞게 다시 예약합니다. (권한이 없으면 취소만) */
 export function syncDailyReminders(settings: Settings, now: Date = new Date()): Promise<void> {
   return enqueue(async () => {
-    await backend.cancel([...allRealityCheckIds(), ...allMorningIds()])
+    const dailyIds = [...allRealityCheckIds(), ...allMorningIds(), ID.refill]
+    await backend.cancel(dailyIds)
+    // 알림창에 쌓인 지난 알림을 치웁니다. 안드로이드는 앱 하나가 띄울 수 있는 알림 수(기기에 따라 25~50개)를
+    // 넘으면 새 알림을 조용히 버리므로, 쌓아 두면 밤의 알람이나 신호가 울리지 않을 수 있습니다.
+    await backend.clearDelivered(dailyIds)
     // 온보딩(안내 확인)을 마치기 전에는 알림을 보내지 않습니다.
     if (!settings.onboarded) return
     if ((await backend.checkPermission()) !== 'granted') return
@@ -447,7 +472,7 @@ export function syncDailyReminders(settings: Settings, now: Date = new Date()): 
         title: msg.title,
         body: msg.body,
         channelId: CHANNEL.rc,
-        exact: false,
+        exact: true,
       })
     }
     for (const p of buildMorningSchedule(now, settings)) {
@@ -457,6 +482,19 @@ export function syncDailyReminders(settings: Settings, now: Date = new Date()): 
         kind: 'morning',
         title: '어젯밤 꿈을 기록해 보세요',
         body: '움직이기 전에 꿈을 떠올리고, 기억나는 것부터 적어 두세요.',
+        channelId: CHANNEL.morning,
+        // 일어나는 시각에 맞춰야 의미가 있으므로 정확 알람으로 예약합니다.
+        exact: true,
+      })
+    }
+    const refill = buildRefillNotice(now, settings)
+    if (refill && refill.at.getTime() > now.getTime() + MINUTE) {
+      items.push({
+        id: refill.id,
+        at: refill.at,
+        kind: 'refill',
+        title: '루시드 알림이 곧 멈춰요',
+        body: '앱을 오래 열지 않아 예약해 둔 알림이 내일까지만 남았어요. 한 번 열어 주시면 다시 채워 둘게요.',
         channelId: CHANNEL.morning,
         exact: false,
       })
@@ -475,6 +513,8 @@ export function syncSleepSession(session: SleepSession | null, now: number = Dat
       return true
     }
     if (session.wbtbWokeAt !== null) await backend.clearDelivered(allWbtbIds())
+    // 낮 동안 쌓인 알림을 치워, 밤사이 알람·신호가 알림 개수 한도에 걸리지 않게 합니다.
+    await backend.clearDelivered([...allRealityCheckIds(), ...allMorningIds(), ID.refill])
     if ((await backend.checkPermission()) !== 'granted') return false
     const cutoff = now + 5_000
     const items: Planned[] = []
