@@ -220,6 +220,11 @@ function list<T>(raw: unknown, fn: (v: unknown) => T | null, max: number): T[] {
   return out
 }
 
+/** 보관 한도. 한도를 넘으면 가장 오래된 것부터 버립니다. */
+export const DREAMS_MAX = 20000
+export const PRACTICE_MAX = 20000
+export const SESSIONS_MAX = 2000
+
 export function defaultData(): AppData {
   return {
     version: 1,
@@ -234,12 +239,21 @@ export function defaultData(): AppData {
 export function sanitizeData(raw: unknown): AppData {
   const o = isObj(raw) ? raw : {}
   const active = sanitizeSession(o.activeSession)
+  // 훈련 기록과 수면 기록은 오래된 것 → 새것 순서로 쌓이므로, 한도를 넘으면 뒤쪽(최신)을 남깁니다.
+  const practice = list(o.practice, sanitizePractice, Number.POSITIVE_INFINITY).slice(-PRACTICE_MAX)
+  const sessions = list(o.sessions, sanitizeSession, Number.POSITIVE_INFINITY)
+    .filter((s) => s.endedAt !== null)
+    .slice(-SESSIONS_MAX)
+  // 세션 종료를 저장하는 도중에 앱이 꺼지면 같은 세션이 '진행 중' 과 '기록' 양쪽에 남을 수 있습니다.
+  // 그때는 이미 끝난 것으로 봅니다.
+  const activeOk = active !== null && active.endedAt === null && !sessions.some((s) => s.id === active.id)
   return {
     version: 1,
     settings: sanitizeSettings(o.settings),
-    dreams: list(o.dreams, sanitizeDream, 5000),
-    practice: list(o.practice, sanitizePractice, 20000),
-    sessions: list(o.sessions, sanitizeSession, 2000).filter((s) => s.endedAt !== null),
-    activeSession: active && active.endedAt === null ? active : null,
+    // 꿈은 최신순으로 저장되므로 앞쪽(최신)을 남깁니다.
+    dreams: list(o.dreams, sanitizeDream, DREAMS_MAX),
+    practice,
+    sessions,
+    activeSession: activeOk ? active : null,
   }
 }

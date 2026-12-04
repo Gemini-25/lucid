@@ -153,7 +153,7 @@ test('작은 화면(320px)과 큰 글씨에서도 넘치지 않는다', async ({
   await page.setViewportSize({ width: 320, height: 568 })
   await seed(page, full)
   await page.addInitScript(() => {
-    document.documentElement.style.fontSize = '20px'
+    document.documentElement.style.fontSize = '21px'
   })
   for (const route of ['/', '/journal', '/journal/d1', '/journal/new', '/practice', '/sleep', '/more/stats', '/more/settings', '/more/guide', '/more/guide/mild']) {
     await check(page, route, 'small')

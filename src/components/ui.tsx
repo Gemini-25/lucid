@@ -610,15 +610,58 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onClose={onCancel} title={title} testId="confirm-dialog">
       {message ? <div className="muted">{message}</div> : null}
-      <div className="modal-actions">
-        <Button variant="secondary" onClick={onCancel}>
-          {cancelLabel}
-        </Button>
-        <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>
-          {confirmLabel}
-        </Button>
-      </div>
+      <ConfirmActions
+        confirmLabel={confirmLabel}
+        cancelLabel={cancelLabel}
+        danger={danger}
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      />
     </Modal>
+  )
+}
+
+/** 확인 창이 뜬 뒤 확인 버튼이 눌리기 시작할 때까지의 시간 (두 번 누르기 간격보다 조금 길게) */
+let confirmArmMs = 350
+
+/** 테스트 전용: 확인 버튼 잠금 시간을 바꿉니다. (0 이면 잠그지 않음) */
+export function __setConfirmArmMsForTests(ms: number): void {
+  confirmArmMs = ms
+}
+
+/**
+ * 확인 창은 방금 누른 버튼과 같은 자리(화면 아래)에 뜨는 일이 많습니다.
+ * 실수로 두 번 누른 손가락이 '삭제' 같은 확인 버튼까지 눌러 버리지 않도록,
+ * 창이 뜬 직후 잠깐은 확인 버튼을 막아 둡니다. (창이 열릴 때마다 새로 마운트됩니다)
+ */
+function ConfirmActions({
+  confirmLabel,
+  cancelLabel,
+  danger,
+  onConfirm,
+  onCancel,
+}: {
+  confirmLabel: string
+  cancelLabel: string
+  danger?: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  const [armed, setArmed] = useState(() => confirmArmMs <= 0)
+  useEffect(() => {
+    if (confirmArmMs <= 0) return
+    const id = window.setTimeout(() => setArmed(true), confirmArmMs)
+    return () => window.clearTimeout(id)
+  }, [])
+  return (
+    <div className="modal-actions">
+      <Button variant="secondary" onClick={onCancel}>
+        {cancelLabel}
+      </Button>
+      <Button variant={danger ? 'danger' : 'primary'} disabled={!armed} onClick={onConfirm}>
+        {confirmLabel}
+      </Button>
+    </div>
   )
 }
 

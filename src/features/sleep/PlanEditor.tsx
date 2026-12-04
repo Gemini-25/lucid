@@ -60,7 +60,7 @@ export function PlanEditor({
       <Card testId="sleep-wbtb-card" className="sleep-plan-card">
         <ToggleRow
           title="WBTB 알람"
-          description="잠든 뒤 한 번 깨서 MILD 를 하고 다시 자요. 가장 근거가 탄탄한 조합이에요."
+          description="자다가 한 번 깨서 MILD 를 하고 다시 자요. 가장 근거가 탄탄한 조합이에요."
           checked={plan.wbtbEnabled}
           onChange={(next) => actions.updatePlan({ wbtbEnabled: next })}
           testId="sleep-wbtb-toggle"
@@ -69,7 +69,7 @@ export function PlanEditor({
           <>
             <hr className="divider" />
             <div className="row-between">
-              <span className="sleep-plan-label">잠든 뒤</span>
+              <span className="sleep-plan-label">잠자리에 든 뒤</span>
               <Stepper
                 value={plan.wbtbAfterMinutes}
                 onChange={(next) => actions.updatePlan({ wbtbAfterMinutes: next })}
@@ -77,7 +77,7 @@ export function PlanEditor({
                 max={LIMITS.wbtbAfterMinutes.max}
                 step={LIMITS.wbtbAfterMinutes.step}
                 format={formatDuration}
-                label="잠든 뒤 WBTB 알람까지"
+                label="잠자리에 든 뒤 WBTB 알람까지"
                 testId="sleep-wbtb-after"
               />
             </div>
@@ -111,7 +111,7 @@ export function PlanEditor({
           <>
             <hr className="divider" />
             <div className="row-between">
-              <span className="sleep-plan-label">잠든 뒤</span>
+              <span className="sleep-plan-label">잠자리에 든 뒤</span>
               <Stepper
                 value={plan.cueStartAfterMinutes}
                 onChange={(next) => actions.updatePlan({ cueStartAfterMinutes: next })}
@@ -119,7 +119,7 @@ export function PlanEditor({
                 max={LIMITS.cueStartAfterMinutes.max}
                 step={LIMITS.cueStartAfterMinutes.step}
                 format={formatDuration}
-                label="잠든 뒤 첫 신호까지"
+                label="잠자리에 든 뒤 첫 신호까지"
                 testId="sleep-cue-start"
               />
             </div>

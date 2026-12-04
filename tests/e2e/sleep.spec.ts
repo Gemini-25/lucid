@@ -158,7 +158,9 @@ test('수면 모드에서 꿈을 메모하면 저장 뒤 수면 화면으로 돌
   await page.getByTestId('editor-save').click()
   await expect(page.getByTestId('sleep-active')).toBeVisible()
 
+  // 알람 시각 전에 '깼어요' 를 누르면 그 알람이 울리지 않는다고 한 번 확인합니다.
   await page.getByTestId('sleep-woke').click()
+  await page.getByTestId('confirm-dialog').getByRole('button').last().click()
   await expect(page.getByTestId('wbtb-screen')).toBeVisible()
   await page.getByTestId('wbtb-note').click()
   await page.getByTestId('editor-content').fill('WBTB 중에 떠올린 장면')

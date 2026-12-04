@@ -1,11 +1,12 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent, { type UserEvent } from '@testing-library/user-event'
-import { StrictMode } from 'react'
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { StrictMode, useEffect } from 'react'
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastHost } from '../../components/ui'
 import { DREAM_SIGN_CATEGORIES, MILD_PHRASE, REALITY_CHECKS, TECHNIQUES } from '../../content/techniques'
-import { todayKey } from '../../lib/dates'
+import { cueGain } from '../../lib/audio'
+import { toDateKey, todayKey } from '../../lib/dates'
 import { setKeepAwake } from '../../lib/platform'
 import { __resetStoreForTests, actions, getState } from '../../lib/store'
 import { CueTrainingScreen, MildScreen, PracticeScreen, RealityCheckScreen, SsildScreen } from './PracticeScreen'
@@ -40,6 +41,13 @@ vi.mock('../../lib/platform', async (importOriginal) => {
 
 type SoundWindow = Window & { __lucidSounds?: string[] }
 
+/** lib/notifications 의 브라우저 백엔드가 남기는 예약 목록 */
+type NotifWindow = Window & { __lucidNotifications?: Array<{ kind: string; channelId: string; at: number }> }
+
+function pendingTestNotifications() {
+  return ((window as NotifWindow).__lucidNotifications ?? []).filter((n) => n.kind === 'test')
+}
+
 /** lib/audio 가 남기는 재생 기록 */
 function played(name: string): number {
   return ((window as SoundWindow).__lucidSounds ?? []).filter((s) => s === name).length
@@ -50,9 +58,26 @@ function LocationProbe() {
   return <div data-testid="other-route">{`${location.pathname}${location.search}`}</div>
 }
 
+/** 테스트에서 "알림을 눌러 다른 주소로 들어온 상황"을 만들 수 있게 라우터의 navigate 를 꺼내 둡니다. */
+let navigateTo: ((path: string) => void) | null = null
+
+function NavHandle() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    navigateTo = (path) => {
+      void navigate(path)
+    }
+    return () => {
+      navigateTo = null
+    }
+  }, [navigate])
+  return null
+}
+
 function renderAt(path: string, strict = false) {
   const tree = (
     <MemoryRouter initialEntries={[path]}>
+      <NavHandle />
       <Routes>
         <Route path="/practice" element={<PracticeScreen />} />
         <Route path="/practice/reality-check" element={<RealityCheckScreen />} />
@@ -102,6 +127,20 @@ async function tap(user: UserEvent, testId: string): Promise<void> {
   const el = screen.getByTestId(testId)
   expect(el).toBeEnabled()
   await user.click(el)
+}
+
+/** 이름으로 찾은 버튼을, 잠금이 풀릴 때까지 기다렸다가 누릅니다. */
+async function tapButton(user: UserEvent, name: string): Promise<void> {
+  advance(450)
+  const el = screen.getByRole('button', { name })
+  expect(el).toBeEnabled()
+  await user.click(el)
+}
+
+/** 마지막으로 재생한 소리의 음량 (0~1) */
+function lastPlayedVolume(): number | undefined {
+  const contexts = vi.mocked(window.HTMLMediaElement.prototype.play).mock.contexts as HTMLMediaElement[]
+  return contexts.length > 0 ? contexts[contexts.length - 1].volume : undefined
 }
 
 /** 내용 파일의 글에 줄바꿈이나 겹친 공백이 있어도 화면 글자와 비교할 수 있게 다듬습니다. */
@@ -248,7 +287,12 @@ describe('RealityCheckScreen', () => {
     expect(screen.getByTestId('rc-today-count')).toHaveTextContent(`1 / ${getState().settings.rcPerDay}`)
     expect(setKeepAwake).toHaveBeenLastCalledWith(false)
 
-    await user.click(screen.getByRole('button', { name: '닫기' }))
+    // 닫기는 완료 버튼과 같은 자리에 나타나므로, 연달아 눌러도 완료 안내를 건너뛰지 않게 잠깐 잠겨 있어요.
+    expect(screen.getByTestId('rc-close')).toBeDisabled()
+    await user.click(screen.getByTestId('rc-close'))
+    expect(screen.getByTestId('rc-complete')).toBeInTheDocument()
+
+    await tapButton(user, '닫기')
     expect(screen.getByTestId('other-route')).toHaveTextContent('/')
     expect(practiceLogs()).toHaveLength(1)
   })
@@ -298,6 +342,101 @@ describe('RealityCheckScreen', () => {
     view.unmount()
     expect(practiceLogs()).toHaveLength(0)
     expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+  })
+
+  async function completeOnce(user: UserEvent): Promise<void> {
+    await tap(user, 'rc-next')
+    await tap(user, 'rc-next')
+    await tap(user, 'rc-done')
+    expect(screen.getByTestId('rc-complete')).toBeInTheDocument()
+  }
+
+  it('완료 화면을 켜 둔 채 앱을 떠났다가 한참 뒤에 돌아오면(다음 알림 등) 새 현실 확인으로 시작해요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/reality-check?from=reminder')
+    await completeOnce(user)
+    expect(practiceLogs()).toHaveLength(1)
+
+    // 잠깐 다른 앱을 보고 온 정도로는 완료 안내가 그대로 있어요.
+    resumeAfter(10_000)
+    expect(screen.getByTestId('rc-complete')).toBeInTheDocument()
+
+    // 한 시간 뒤 다음 알림을 눌러 같은 화면으로 돌아오면 처음 질문부터 다시 시작해요.
+    resumeAfter(3_600_000)
+    expect(screen.queryByTestId('rc-complete')).not.toBeInTheDocument()
+    expect(screen.getByTestId('rc-step-question')).toBeInTheDocument()
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    expect(practiceLogs()).toHaveLength(1)
+
+    await tap(user, 'rc-next')
+    if (REALITY_CHECKS.length > 0) {
+      // 확인 방법도 다음 차례로 넘어가 있어요.
+      const expected = REALITY_CHECKS[1 % REALITY_CHECKS.length]
+      expect(screen.getByTestId('rc-method-name')).toHaveTextContent(norm(expected.name))
+    }
+    await tap(user, 'rc-next')
+    await tap(user, 'rc-done')
+    const logs = practiceLogs()
+    expect(logs.map((p) => p.type)).toEqual(['reality-check', 'reality-check'])
+    // 두 번째 기록의 시간은 다시 시작한 뒤부터 잽니다.
+    expect(logs[1].durationSec).toBeLessThan(30)
+    const today = logs.filter((p) => toDateKey(p.at) === todayKey()).length
+    expect(screen.getByTestId('rc-today-count')).toHaveTextContent(`${today} / ${getState().settings.rcPerDay}`)
+  })
+
+  it('진행하다 만 화면도 오래 지난 뒤에 돌아오면 처음 질문부터 다시 시작해요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/reality-check')
+    await tap(user, 'rc-next')
+    expect(screen.getByTestId('rc-step-check')).toBeInTheDocument()
+
+    resumeAfter(60_000)
+    expect(screen.getByTestId('rc-step-check')).toBeInTheDocument()
+
+    resumeAfter(15 * 60_000)
+    expect(screen.getByTestId('rc-step-question')).toBeInTheDocument()
+    expect(practiceLogs()).toHaveLength(0)
+  })
+
+  it('완료 화면이 떠 있을 때 알림을 눌러 같은 화면으로 다시 들어오면 새 현실 확인을 보여 줘요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/reality-check')
+    await completeOnce(user)
+
+    act(() => {
+      navigateTo?.('/practice/reality-check?from=reminder')
+    })
+    expect(screen.queryByTestId('rc-complete')).not.toBeInTheDocument()
+    expect(screen.getByTestId('rc-step-question')).toBeInTheDocument()
+    expect(screen.getByText(/알림을 보고 멈춰 선 것/)).toBeInTheDocument()
+
+    await completeOnce(user)
+    expect(practiceLogs().map((p) => p.type)).toEqual(['reality-check', 'reality-check'])
+  })
+
+  it('하다 만 채로 내려놓으면 몇 분 뒤에는 화면이 꺼질 수 있게 풀어 줘요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/reality-check')
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    advance(2 * 60_000)
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    advance(61_000)
+    expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+
+    // 다시 이어서 하면 화면 꺼짐 방지도 다시 켜져요.
+    await user.click(screen.getByTestId('rc-next'))
+    expect(screen.getByTestId('rc-step-check')).toBeInTheDocument()
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+  })
+
+  it('StrictMode 에서도 한 번만 기록해요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/reality-check', true)
+    await completeOnce(user)
+    expect(practiceLogs()).toHaveLength(1)
+    resumeAfter(3_600_000)
+    expect(screen.getByTestId('rc-step-question')).toBeInTheDocument()
+    expect(practiceLogs()).toHaveLength(1)
   })
 })
 
@@ -349,7 +488,12 @@ describe('MildScreen', () => {
     expect(screen.getByTestId('mild-complete')).toBeInTheDocument()
     expect(setKeepAwake).toHaveBeenLastCalledWith(false)
 
-    await user.click(screen.getByRole('button', { name: '훈련으로 돌아가기' }))
+    // 완료 버튼 자리에 나타나는 버튼은 잠깐 잠겨 있어서, 연달아 눌러도 완료 안내를 건너뛰지 않아요.
+    expect(screen.getByTestId('mild-back')).toBeDisabled()
+    await user.click(screen.getByTestId('mild-back'))
+    expect(screen.getByTestId('mild-complete')).toBeInTheDocument()
+
+    await tapButton(user, '훈련으로 돌아가기')
     expect(screen.getByTestId('practice-screen')).toBeInTheDocument()
     expect(screen.getByTestId('practice-mild-usage')).toHaveTextContent('총 1번')
   })
@@ -401,7 +545,7 @@ describe('MildScreen', () => {
     await walkToLastStep(user)
     await tap(user, 'mild-done')
     expect(screen.getByTestId('mild-complete')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '수면 탭으로 돌아가기' }))
+    await tapButton(user, '수면 탭으로 돌아가기')
     expect(screen.getByTestId('other-route')).toHaveTextContent('/sleep')
   })
 
@@ -487,6 +631,49 @@ describe('MildScreen', () => {
     expect(practiceLogs()).toHaveLength(0)
   })
 
+  it('하다가 그대로 잠들어도 화면이 밤새 켜져 있지 않아요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/mild')
+    await tap(user, 'mild-next')
+    await tap(user, 'mild-next')
+    await user.click(screen.getByTestId('mild-rep'))
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+
+    advance(9 * 60_000)
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    advance(61_000)
+    expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+    expect(practiceLogs()).toHaveLength(0)
+
+    // 다시 손을 대면 화면 꺼짐 방지가 다시 켜지고, 진행 상황은 그대로예요.
+    await user.click(screen.getByTestId('mild-rep'))
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    expect(screen.getByTestId('mild-rep-count')).toHaveTextContent('2번')
+
+    // 예전 단계로 돌아갔다가 와도 바로 꺼지지 않아요.
+    advance(10 * 60_000 + 1000)
+    expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+    await user.click(screen.getByRole('button', { name: '이전' }))
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    await tap(user, 'mild-next')
+    expect(screen.getByTestId('mild-step-repeat')).toBeInTheDocument()
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+  })
+
+  it('StrictMode 에서도 한 번만 기록하고 수면 세션을 한 번만 갱신해요', async () => {
+    actions.startSession()
+    actions.markWbtbWoke()
+    const user = fakeUser()
+    renderAt('/practice/mild?from=wbtb', true)
+    await walkToLastStep(user)
+    await tap(user, 'mild-done')
+    expect(practiceLogs().map((p) => p.type)).toEqual(['mild'])
+    expect(getState().activeSession?.techniques.filter((t) => t === 'mild')).toHaveLength(1)
+    expect(getState().activeSession?.backToSleepAt).not.toBeNull()
+    expect(screen.getByTestId('other-route')).toHaveTextContent('/sleep/active')
+    expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+  })
+
   it('꿈 메모하기는 꿈 일기 작성 화면으로 가요', async () => {
     const user = fakeUser()
     renderAt('/practice/mild')
@@ -553,7 +740,7 @@ describe('SsildScreen', () => {
     expect(logs[0].durationSec).toBe(288)
     expect(screen.getByTestId('ssild-complete')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '훈련으로 돌아가기' }))
+    await tapButton(user, '훈련으로 돌아가기')
     expect(screen.getByTestId('practice-screen')).toBeInTheDocument()
   })
 
@@ -591,6 +778,35 @@ describe('SsildScreen', () => {
     expect(played('tick')).toBe(3)
   })
 
+  it('일시정지한 채 오래 두면 화면이 꺼질 수 있게 풀고, 계속하면 다시 켜 둬요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/ssild')
+    // 전체 588초짜리 세션 (48초 + 6 × 3 × 30초)
+    await user.click(screen.getByRole('button', { name: '6회' }))
+    await user.click(screen.getByRole('button', { name: '30초' }))
+    await user.click(screen.getByTestId('ssild-start'))
+    advanceSeconds(2)
+    await tap(user, 'ssild-pause')
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    advance(4 * 60_000)
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    advance(61_000)
+    expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+    // 화면 꺼짐 방지만 풀릴 뿐, 세션은 멈춘 자리에 그대로 있어요.
+    expect(screen.getByTestId('ssild-phase')).toHaveTextContent('시각')
+    expect(screen.getByRole('button', { name: '계속' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '계속' }))
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    advanceSeconds(3) // 진행 시간 5초 남짓
+    expect(screen.getByTestId('ssild-phase')).toHaveTextContent('청각')
+    // 진행 중일 때는 5분이 넘어도 화면을 계속 켜 둡니다.
+    advance(5 * 60_000 + 1000)
+    expect(screen.getByTestId('ssild-run')).toBeInTheDocument()
+    expect(screen.getByTestId('ssild-cycle')).toHaveTextContent('느린 주기')
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+  })
+
   it('진행 중에 헤더의 뒤로 버튼을 누르면 세션을 멈추고 처음 화면으로 돌아가요', async () => {
     const user = fakeUser()
     renderAt('/practice/ssild')
@@ -625,9 +841,18 @@ describe('SsildScreen', () => {
     resumeAfter(60_000) // 61초: 느린 주기 1 의 시각(48~68초)
     expect(screen.getByTestId('ssild-cycle')).toHaveTextContent('느린 주기 1/4')
     expect(screen.getByTestId('ssild-phase')).toHaveTextContent('시각')
+    const ticks = played('tick')
     resumeAfter(600_000)
     expect(screen.getByTestId('ssild-finish')).toBeInTheDocument()
-    expect(played('bell')).toBe(1)
+    // 끝난 지 한참 뒤에야 돌아왔다면 뒤늦게 종이나 틱 소리를 울리지 않아요.
+    expect(played('bell')).toBe(0)
+    expect(played('tick')).toBe(ticks)
+    advanceSeconds(5)
+    expect(played('bell')).toBe(0)
+
+    // 그래도 완료를 누르면 평소처럼 기록돼요.
+    await tap(user, 'ssild-done')
+    expect(practiceLogs().map((p) => p.type)).toEqual(['ssild'])
   })
 
   it('WBTB 로 깨서 왔다면 완료할 때 수면 화면으로 돌아가요', async () => {
@@ -655,7 +880,7 @@ describe('SsildScreen', () => {
     expect(screen.getByTestId('ssild-complete')).toBeInTheDocument()
     expect(getState().activeSession?.techniques).toContain('ssild')
     expect(getState().activeSession?.backToSleepAt).toBeNull()
-    await user.click(screen.getByRole('button', { name: '수면 화면으로 가기' }))
+    await tapButton(user, '수면 화면으로 가기')
     expect(screen.getByTestId('other-route')).toHaveTextContent('/sleep/active')
   })
 
@@ -714,11 +939,31 @@ describe('CueTrainingScreen', () => {
     expect(practiceLogs()).toHaveLength(0)
   })
 
-  it('실제 알림으로 들어보기: 허용돼 있으면 5초 뒤 알림을 예약해요', async () => {
+  it('실제 알림으로 들어보기: 허용돼 있으면 지금 고른 크기의 신호 알림을 5초 뒤로 예약해요', async () => {
+    actions.updatePlan({ cueVolume: 'medium' })
+    const user = userEvent.setup()
+    renderAt('/practice/cue-training')
+    const before = Date.now()
+    await user.click(screen.getByRole('button', { name: '실제 알림으로 들어보기' }))
+    expect(await screen.findByText('5초 뒤에 알림이 울려요')).toBeInTheDocument()
+    const pending = pendingTestNotifications()
+    expect(pending).toHaveLength(1)
+    expect(pending[0].channelId).toContain('cue_medium')
+    expect(pending[0].at - before).toBeGreaterThanOrEqual(4_000)
+    expect(pending[0].at - before).toBeLessThan(10_000)
+  })
+
+  it('실제 알림으로 들어보기: 수면 세션 중이면 오늘 밤 울릴 크기로 예약해요', async () => {
+    actions.updatePlan({ cueVolume: 'loud' })
+    actions.startSession()
+    actions.updatePlan({ cueVolume: 'soft' })
     const user = userEvent.setup()
     renderAt('/practice/cue-training')
     await user.click(screen.getByRole('button', { name: '실제 알림으로 들어보기' }))
     expect(await screen.findByText('5초 뒤에 알림이 울려요')).toBeInTheDocument()
+    const pending = pendingTestNotifications()
+    expect(pending).toHaveLength(1)
+    expect(pending[0].channelId).toContain('cue_loud')
   })
 
   it('실제 알림으로 들어보기: 알림이 막혀 있으면 이유를 알려 줘요', async () => {
@@ -884,7 +1129,7 @@ describe('CueTrainingScreen', () => {
     expect(screen.getByTestId('cue-complete')).toBeInTheDocument()
   })
 
-  it('안내 도중 백그라운드로 갔다가 끝난 뒤에 돌아와도 세션 시작과 기록이 한 번씩 처리돼요', async () => {
+  it('안내 도중 앱을 떠났다가 훈련이 다 끝난 뒤에(다음 날 아침 등) 돌아오면 수면 세션을 뒤늦게 시작하지 않아요', async () => {
     const user = fakeUser()
     renderAt('/practice/cue-training?from=sleep')
     await user.click(screen.getByRole('button', { name: /짧은 훈련/ }))
@@ -893,11 +1138,82 @@ describe('CueTrainingScreen', () => {
     expect(getState().activeSession).toBeNull()
 
     resumeAfter(8 * 3_600_000)
+    // 아침에 수면 세션이 시작되면 알람이 한낮에 잡히므로 시작하지 않고, 그 사실을 알려 줘요.
+    expect(getState().activeSession).toBeNull()
+    expect(getState().sessions).toHaveLength(0)
+    expect(practiceLogs().map((p) => p.type)).toEqual(['cue-training'])
+    expect(played('cue')).toBe(1)
+    expect(screen.getByTestId('cue-complete')).toBeInTheDocument()
+    expect(screen.getByTestId('cue-session-skipped')).toHaveTextContent('수면 세션은 시작하지 않았어요')
+
+    advanceSeconds(30)
+    expect(getState().activeSession).toBeNull()
+    expect(practiceLogs()).toHaveLength(1)
+  })
+
+  it('안내 도중 앱을 떠났다가 신호만 울리는 구간에 돌아오면 그때 수면 세션을 시작해요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/cue-training?from=sleep')
+    await user.click(screen.getByRole('button', { name: /짧은 훈련/ }))
+    await startCueTraining(user)
+    advanceSeconds(10)
+    expect(getState().activeSession).toBeNull()
+
+    resumeAfter(120_000) // 130초: 신호만 울리는 구간(75초~)
+    expect(screen.getByTestId('cue-dim')).toBeInTheDocument()
     expect(getState().activeSession).not.toBeNull()
+    expect(practiceLogs()).toHaveLength(0)
+
+    advanceSeconds(211) // 341초: 끝
+    expect(practiceLogs().map((p) => p.type)).toEqual(['cue-training'])
+    expect(getState().activeSession?.techniques).toContain('cue')
+    expect(screen.getByTestId('other-route')).toHaveTextContent('/sleep/active')
+  })
+
+  it('신호만 울리는 구간에서 세션을 시작한 뒤라면, 한참 뒤에 돌아와도 기록하고 수면 화면으로 가요', async () => {
+    const user = fakeUser()
+    renderAt('/practice/cue-training?from=sleep')
+    await user.click(screen.getByRole('button', { name: /짧은 훈련/ }))
+    await startCueTraining(user)
+    advanceSeconds(80)
+    const session = getState().activeSession
+    expect(session).not.toBeNull()
+
+    resumeAfter(7 * 3_600_000) // 그대로 잠들었다가 아침에 화면을 켬
+    expect(getState().activeSession?.id).toBe(session?.id)
     expect(getState().activeSession?.techniques).toContain('cue')
     expect(practiceLogs().map((p) => p.type)).toEqual(['cue-training'])
     expect(played('cue')).toBe(1)
     expect(screen.getByTestId('other-route')).toHaveTextContent('/sleep/active')
+  })
+
+  it('수면 세션 중에 신호 크기를 바꾸면 오늘 밤 울릴 신호와 훈련 신호가 같은 크기가 돼요', async () => {
+    actions.startSession()
+    expect(getState().activeSession?.plan.cueVolume).toBe('soft')
+    const user = fakeUser()
+    renderAt('/practice/cue-training')
+    const group = screen.getByRole('group', { name: '신호 크기' })
+    await user.click(within(group).getByRole('button', { name: '크게' }))
+    expect(getState().settings.plan.cueVolume).toBe('loud')
+    expect(getState().activeSession?.plan.cueVolume).toBe('loud')
+    expect(within(group).getByRole('button', { name: '크게' })).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(screen.getByTestId('cue-play'))
+    expect(lastPlayedVolume()).toBe(cueGain('loud'))
+
+    await user.click(screen.getByRole('button', { name: /짧은 훈련/ }))
+    await startCueTraining(user)
+    expect(played('cue')).toBe(2)
+    expect(lastPlayedVolume()).toBe(cueGain('loud'))
+  })
+
+  it('수면 세션에 복사된 신호 크기가 설정과 다르면 오늘 밤 실제로 울릴 크기를 보여 줘요', () => {
+    actions.updatePlan({ cueVolume: 'medium' })
+    actions.startSession()
+    actions.updatePlan({ cueVolume: 'soft' })
+    renderAt('/practice/cue-training')
+    const group = screen.getByRole('group', { name: '신호 크기' })
+    expect(within(group).getByRole('button', { name: '보통' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('전체 훈련은 안내가 있는 신호를 네 번 들려줘요', async () => {

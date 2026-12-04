@@ -50,6 +50,21 @@ export function useArmed(key: string | number, delayMs = 350): boolean {
   return armedKey === key
 }
 
+/**
+ * key 가 바뀐 뒤 timeoutMs 동안 아무 변화가 없으면 true 를 돌려줍니다.
+ * 하다 만 화면을 그대로 두고 잠들어도 화면이 밤새 켜져 있지 않도록, 화면 꺼짐 방지를 푸는 데 써요.
+ */
+export function useIdle(key: string | number, timeoutMs: number): boolean {
+  const [state, setState] = useState<{ key: string | number; idle: boolean }>({ key, idle: false })
+  // key 가 바뀌면(예전에 머물렀던 값으로 돌아온 경우도 포함) 바로 "움직임 있음"으로 되돌립니다.
+  if (state.key !== key) setState({ key, idle: false })
+  useEffect(() => {
+    const id = window.setTimeout(() => setState({ key, idle: true }), timeoutMs)
+    return () => window.clearTimeout(id)
+  }, [key, timeoutMs])
+  return state.key === key && state.idle
+}
+
 /** 사용자가 정한 다짐 문구. 비어 있으면 기본 문구 */
 export function intentionPhrase(custom: string | undefined): string {
   const mine = typeof custom === 'string' ? custom.trim() : ''

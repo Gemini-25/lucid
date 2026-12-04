@@ -62,12 +62,15 @@ function CueRun({
   timeline,
   volume,
   startSessionWhenUnguided,
+  onSessionSkipped,
   onFinished,
   onStop,
 }: {
   timeline: CueTimeline
   volume: CueVolume
   startSessionWhenUnguided: boolean
+  /** 시작하려던 수면 세션을 시작하지 않고 넘어갔을 때 */
+  onSessionSkipped: () => void
   onFinished: (durationSec: number) => void
   onStop: () => void
 }) {
@@ -107,8 +110,15 @@ function CueRun({
   useEffect(() => {
     if (guided || sessionCheckedRef.current) return
     sessionCheckedRef.current = true
-    if (startSessionWhenUnguided && !getState().activeSession) actions.startSession()
-  }, [guided, startSessionWhenUnguided])
+    if (!startSessionWhenUnguided || getState().activeSession) return
+    // 앱을 떠나 있다가 훈련이 다 끝난 뒤에야 돌아왔다면(예: 다음 날 아침), 그제야 수면 세션을 시작하면
+    // 알람이 엉뚱한 시각에 잡힙니다. 이럴 때는 시작하지 않고 완료 화면에서 알려 줍니다.
+    if (finished) {
+      onSessionSkipped()
+      return
+    }
+    actions.startSession()
+  }, [guided, finished, startSessionWhenUnguided, onSessionSkipped])
 
   useEffect(() => {
     if (!finished || finishedRef.current) return
@@ -217,14 +227,26 @@ export function CueTrainingScreen() {
   const [autoSession, setAutoSession] = useState(from === 'sleep')
   const [timeline, setTimeline] = useState<CueTimeline | null>(null)
   const [runKey, setRunKey] = useState(0)
+  const [sessionSkipped, setSessionSkipped] = useState(false)
   const previewStopRef = useRef<(() => void) | null>(null)
   const mountedRef = useRef(true)
   /** 알림 권한을 확인하는 동안 버튼이 다시 눌리지 않게 합니다 */
   const busyRef = useRef(false)
   const loggedRef = useRef(false)
 
-  const volume = settings.plan.cueVolume
+  // 수면 세션이 이미 시작됐다면 오늘 밤 실제로 울릴 크기(세션에 복사된 계획)를 기준으로 삼습니다.
+  const volume = activeSession ? activeSession.plan.cueVolume : settings.plan.cueVolume
   const hasSession = activeSession !== null
+
+  const changeVolume = (next: CueVolume): void => {
+    actions.updatePlan({ cueVolume: next })
+    // 훈련에서 들은 소리와 밤에 울리는 소리가 같아야 하므로, 진행 중인 세션의 신호 크기도 함께 맞춥니다.
+    // (알림은 sync.ts 가 알아서 다시 예약해요)
+    const session = getState().activeSession
+    if (session && session.plan.cueVolume !== next) {
+      actions.updateActiveSession({ plan: { ...session.plan, cueVolume: next } })
+    }
+  }
 
   // 화면을 떠날 때 울리던 소리를 모두 멈춥니다.
   useEffect(() => {
@@ -248,7 +270,8 @@ export function CueTrainingScreen() {
         toast('알림이 허용되지 않았어요. 휴대폰 설정에서 알림을 허용해 주세요.')
         return
       }
-      const ok = await sendTestNotification('cue', getState().settings.plan.cueVolume)
+      const st = getState()
+      const ok = await sendTestNotification('cue', st.activeSession?.plan.cueVolume ?? st.settings.plan.cueVolume)
       toast(ok ? '5초 뒤에 알림이 울려요' : '알림을 예약하지 못했어요. 잠시 뒤에 다시 시도해 주세요.')
     } catch {
       toast('알림을 보내지 못했어요. 잠시 뒤에 다시 시도해 주세요.')
@@ -261,6 +284,7 @@ export function CueTrainingScreen() {
     previewStopRef.current?.()
     previewStopRef.current = null
     loggedRef.current = false
+    setSessionSkipped(false)
     setTimeline(buildCueTimeline(mode))
     setRunKey((k) => k + 1)
     setView('run')
@@ -300,6 +324,7 @@ export function CueTrainingScreen() {
   )
 
   const handleStop = useCallback(() => setView('intro'), [])
+  const handleSessionSkipped = useCallback(() => setSessionSkipped(true), [])
 
   if (view === 'run' && timeline) {
     return (
@@ -308,6 +333,7 @@ export function CueTrainingScreen() {
         timeline={timeline}
         volume={volume}
         startSessionWhenUnguided={autoSession && !hasSession}
+        onSessionSkipped={handleSessionSkipped}
         onFinished={handleFinished}
         onStop={handleStop}
       />
@@ -347,6 +373,11 @@ export function CueTrainingScreen() {
                 ? '지금 수면 계획의 소리 신호는 켜져 있어요.'
                 : '지금 수면 계획의 소리 신호는 꺼져 있어요. 수면 계획에서 켤 수 있어요.'}
             </p>
+            {sessionSkipped ? (
+              <p className="small gold" data-testid="cue-session-skipped">
+                앱을 떠나 있는 동안 훈련 시간이 지나서 수면 세션은 시작하지 않았어요. 수면 탭에서 시작할 수 있어요.
+              </p>
+            ) : null}
           </Card>
         </CompletionView>
       </Screen>
@@ -376,7 +407,7 @@ export function CueTrainingScreen() {
           <span className="field-label">신호 크기</span>
           <Segmented
             value={volume}
-            onChange={(v) => actions.updatePlan({ cueVolume: v })}
+            onChange={changeVolume}
             options={VOLUME_OPTIONS}
             label="신호 크기"
           />

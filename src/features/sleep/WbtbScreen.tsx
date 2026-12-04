@@ -7,6 +7,7 @@ import { MINUTE } from '../../lib/schedule'
 import { actions, getState, useStore } from '../../lib/store'
 import type { SleepSession } from '../../lib/types'
 import { EndSessionDialog } from './EndSessionDialog'
+import { NOTE_NAV } from './shared'
 import { useArmed } from './useArmed'
 
 /** 다시 잠든 지 이만큼 지난 뒤에 또 깨면, 깨어 있는 시간을 처음부터 다시 잽니다. */
@@ -146,7 +147,7 @@ function WbtbContent({ session }: { session: SleepSession }) {
             <li key={text}>{text}</li>
           ))}
         </ul>
-        <Button variant="secondary" block data-testid="wbtb-note" onClick={() => navigate('/journal/new')}>
+        <Button variant="secondary" block data-testid="wbtb-note" onClick={() => navigate('/journal/new', NOTE_NAV)}>
           꿈 메모하기
         </Button>
       </Card>

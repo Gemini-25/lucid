@@ -10,6 +10,7 @@ import { useAlarmPermission } from './permission'
 import { useArmed } from './useArmed'
 import {
   ALARMS_BLOCKED_TEXT,
+  NOTE_NAV,
   NO_ALARM_LEFT_TEXT,
   elapsedText,
   formatEvent,
@@ -53,7 +54,7 @@ function ActiveContent({ session }: { session: SleepSession }) {
           {formatTime(now)}
         </div>
         <div className="muted" data-testid="sleep-elapsed">
-          {justStarted ? '방금 수면을 시작했어요' : `잠든 지 ${elapsedText(session.startedAt, now)}`}
+          {justStarted ? '방금 수면을 시작했어요' : `잠자리에 든 지 ${elapsedText(session.startedAt, now)}`}
         </div>
         <div className="muted small" data-testid="sleep-next">
           {nextEvent ? `다음 알람 · ${formatEvent(nextEvent)}` : NO_ALARM_LEFT_TEXT}
@@ -86,7 +87,7 @@ function ActiveContent({ session }: { session: SleepSession }) {
           block
           disabled={!armed}
           data-testid="sleep-note"
-          onClick={() => navigate('/journal/new')}
+          onClick={() => navigate('/journal/new', NOTE_NAV)}
         >
           꿈 메모하기
         </Button>

@@ -21,5 +21,17 @@ public class MainActivity extends BridgeActivity {
         );
         // 알림 채널(알람 스트림으로 울리는 WBTB 알람·소리 신호 포함)을 준비합니다.
         NotificationChannels.ensure(this);
+        applyTextZoom();
+    }
+
+    /**
+     * 시스템 글자 크기 설정을 따르되, 화면 배치가 깨지지 않는 범위(85%~130%)로 제한합니다.
+     * (WebView 는 기본적으로 시스템 글자 배율을 그대로 적용해 200% 까지 커질 수 있습니다.)
+     */
+    private void applyTextZoom() {
+        if (getBridge() == null || getBridge().getWebView() == null) return;
+        float scale = getResources().getConfiguration().fontScale;
+        int zoom = Math.round(Math.max(0.85f, Math.min(scale, 1.3f)) * 100f);
+        getBridge().getWebView().getSettings().setTextZoom(zoom);
     }
 }

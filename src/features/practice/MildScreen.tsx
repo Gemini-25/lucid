@@ -17,6 +17,7 @@ import {
   elapsedSeconds,
   intentionPhrase,
   useArmed,
+  useIdle,
   useKeepAwake,
   usePracticeFrom,
 } from './shared'
@@ -27,6 +28,8 @@ const LAST_STEP = STEP_TITLES.length - 1
 /** 다짐 반복의 부드러운 목표 횟수 (넘어가는 것을 막지는 않아요) */
 const REP_TARGET = 15
 const PHRASE_MAX = 120
+/** 이만큼 아무 변화가 없으면 화면이 꺼져도 되게 둡니다 (장면 그리기는 눈을 감고 몇 분쯤 해요) */
+const KEEP_AWAKE_IDLE_MS = 10 * 60_000
 
 function latestDream(dreams: readonly DreamEntry[]): DreamEntry | null {
   let best: DreamEntry | null = null
@@ -55,7 +58,9 @@ export function MildScreen() {
   const [startedAt] = useState(() => Date.now())
   const finishedRef = useRef(false)
   const armed = useArmed(step)
-  useKeepAwake(!done)
+  // MILD 는 잠자리에서 하므로 하다가 그대로 잠들 수 있어요. 한동안 아무 변화가 없으면 화면이 꺼지게 둡니다.
+  const idle = useIdle(`${step}:${reps}:${selected.length}:${editing ? 1 : 0}`, KEEP_AWAKE_IDLE_MS)
+  useKeepAwake(!done && !idle)
 
   const dream = useMemo(() => latestDream(dreams), [dreams])
   const signs = useMemo(() => {

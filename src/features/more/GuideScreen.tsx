@@ -66,7 +66,7 @@ function BulletList({ items }: { items: readonly string[] }) {
 export function GuideScreen() {
   return (
     <Screen title="기법 가이드" back noTabBar testId="guide-screen">
-      <p className="muted">연구로 효과가 확인된 방법만 모았어요.</p>
+      <p className="muted">연구에서 다뤄진 방법을 근거 수준과 함께 정리했어요.</p>
 
       {TECHNIQUES.length > 0 ? (
         <nav className="list" aria-label="기법 목록">

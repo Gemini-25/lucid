@@ -11,7 +11,7 @@ import { formatClock } from '../../lib/dates'
 import { hapticBuzz } from '../../lib/platform'
 import { useStore } from '../../lib/store'
 import { CompletionView, NightDoneFooter } from './parts'
-import { completeNightPractice, useArmed, useKeepAwake, usePracticeFrom } from './shared'
+import { completeNightPractice, useArmed, useIdle, useKeepAwake, usePracticeFrom } from './shared'
 import {
   SENSE_HINT,
   SENSE_LABEL,
@@ -37,6 +37,11 @@ const SECONDS_OPTIONS: ReadonlyArray<{ value: SecondsOption; label: string }> = 
   { value: '30', label: '30초' },
 ]
 
+/** 끝난 시각에서 이만큼 넘게 지나서야 알아차렸다면(앱을 떠났다가 돌아온 경우) 종소리를 울리지 않습니다 */
+const LATE_FINISH_MS = 60_000
+/** 일시정지한 채 이만큼 지나면 화면이 꺼져도 되게 둡니다 */
+const PAUSE_IDLE_MS = 5 * 60_000
+
 /* ------------------------------ 진행 화면 ------------------------------ */
 
 function SsildRun({
@@ -45,7 +50,8 @@ function SsildRun({
   onStop,
 }: {
   timeline: SsildTimeline
-  onFinished: () => void
+  /** onTime: 제시간에 끝났는지 (앱을 떠났다가 한참 뒤에 돌아와서 끝난 것을 알게 됐다면 false) */
+  onFinished: (onTime: boolean) => void
   onStop: () => void
 }) {
   const now = useNow(250)
@@ -59,12 +65,17 @@ function SsildRun({
   const finishedRef = useRef(false)
   const stopTicksRef = useRef<(() => void) | null>(null)
   const armed = useArmed('run', 400)
-  useKeepAwake(true)
 
   const paused = pausedAt !== null
+  // 일시정지한 채로 잠들어도 화면이 밤새 켜져 있지 않게 합니다.
+  const pausedLong = useIdle(pausedAt ?? 'running', PAUSE_IDLE_MS)
+  useKeepAwake(!(paused && pausedLong))
+
   const clock = pausedAt ?? Math.max(now, anchor)
-  const elapsed = Math.min(timeline.totalMs, Math.max(0, clock - startedAt - pausedMs))
+  const rawElapsed = Math.max(0, clock - startedAt - pausedMs)
+  const elapsed = Math.min(timeline.totalMs, rawElapsed)
   const finished = elapsed >= timeline.totalMs
+  const onTime = rawElapsed - timeline.totalMs <= LATE_FINISH_MS
   const index = ssildPhaseIndexAt(timeline, elapsed)
   const phase = index < timeline.phases.length ? timeline.phases[index] : undefined
 
@@ -92,8 +103,8 @@ function SsildRun({
     finishedRef.current = true
     stopTicksRef.current?.()
     stopTicksRef.current = null
-    onFinished()
-  }, [finished, onFinished])
+    onFinished(onTime)
+  }, [finished, onTime, onFinished])
 
   const togglePause = (): void => {
     const t = Date.now()
@@ -191,9 +202,12 @@ export function SsildScreen() {
     setView('run')
   }
 
-  const handleFinished = useCallback(() => {
-    playSound('bell')
-    void hapticBuzz(400)
+  const handleFinished = useCallback((onTime: boolean) => {
+    // 앱을 떠났다가 한참 뒤(예: 다음 날 아침)에 돌아왔을 때 뒤늦게 종이 울리지 않게 합니다.
+    if (onTime) {
+      playSound('bell')
+      void hapticBuzz(400)
+    }
     setView('finish')
   }, [])
 

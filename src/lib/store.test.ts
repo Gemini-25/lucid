@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportJson, importBackup, parseBackup } from './backup'
 import { todayKey } from './dates'
-import { sanitizeData, sanitizeDream, sanitizeSettings } from './sanitize'
+import { PRACTICE_MAX, sanitizeData, sanitizeDream, sanitizeSettings } from './sanitize'
 import { MINUTE } from './schedule'
 import { __resetStoreForTests, actions, flushStore, getState, initStore } from './store'
 import { DEFAULT_PLAN, DEFAULT_SETTINGS, type DreamInput } from './types'
@@ -76,6 +76,60 @@ describe('sanitize', () => {
     })
     expect(d.dreams).toHaveLength(1)
     expect(d.activeSession).toBeNull()
+  })
+})
+
+describe('보관 한도와 저장 순서', () => {
+  it('훈련 기록이 한도를 넘으면 오래된 것부터 버리고 최신 기록을 남긴다', () => {
+    const practice = Array.from({ length: PRACTICE_MAX + 3 }, (_, i) => ({
+      id: `p${i}`,
+      at: 1_700_000_000_000 + i * 1000,
+      type: 'reality-check',
+      durationSec: 30,
+    }))
+    const data = sanitizeData({ practice })
+    expect(data.practice).toHaveLength(PRACTICE_MAX)
+    expect(data.practice[0].id).toBe('p3')
+    expect(data.practice[data.practice.length - 1].id).toBe(`p${PRACTICE_MAX + 2}`)
+  })
+
+  it('같은 세션이 진행 중과 기록 양쪽에 있으면 끝난 것으로 본다', () => {
+    const base = sanitizeData({}).settings.plan
+    const session = {
+      id: 's1',
+      startedAt: 1_700_000_000_000,
+      endedAt: null,
+      plan: base,
+      wbtbAt: null,
+      wbtbWokeAt: null,
+      backToSleepAt: null,
+      cueTimes: [],
+      techniques: [],
+    }
+    const data = sanitizeData({
+      activeSession: session,
+      sessions: [{ ...session, endedAt: 1_700_000_000_000 + 8 * 3_600_000 }],
+    })
+    expect(data.sessions).toHaveLength(1)
+    expect(data.activeSession).toBeNull()
+  })
+
+  it('세션을 끝내면 기록을 먼저, 진행 중 표시를 나중에 저장한다', async () => {
+    __resetStoreForTests()
+    await initStore()
+    actions.startSession()
+    await flushStore()
+    const order: string[] = []
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation((key: string) => {
+      order.push(key)
+    })
+    try {
+      actions.endSession()
+      await flushStore()
+    } finally {
+      spy.mockRestore()
+    }
+    expect(order).toEqual(['CapacitorStorage.lucid.sessions.v1', 'CapacitorStorage.lucid.active.v1'])
   })
 })
 

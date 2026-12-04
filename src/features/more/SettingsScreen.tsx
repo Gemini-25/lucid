@@ -608,7 +608,6 @@ function BackupSection({ hasActiveSession, onImported }: { hasActiveSession: boo
       <input
         ref={fileRef}
         type="file"
-        accept=".json,application/json"
         hidden
         tabIndex={-1}
         aria-label="백업 파일 선택"

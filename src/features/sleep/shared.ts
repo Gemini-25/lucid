@@ -15,6 +15,12 @@ export const SLEEP_EVENT_LABEL: Record<SleepEventKind, string> = {
   cue: '소리 신호',
 }
 
+/**
+ * 수면 모드에서 꿈을 메모하러 갈 때 함께 넘기는 라우터 옵션.
+ * 꿈 일기 편집 화면이 이 표시를 보면, 저장한 뒤 상세 화면 대신 원래 화면으로 돌아옵니다.
+ */
+export const NOTE_NAV = { state: { returnAfterSave: true } } as const
+
 export const NO_ALARM_LEFT_TEXT = '남은 알람이 없어요'
 
 export const ALARMS_BLOCKED_TEXT =

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IconCheck } from '../../components/icons'
 import { Button } from '../../components/ui'
-import type { PracticeFrom } from './shared'
+import { useArmed, type PracticeFrom } from './shared'
 
 /** 단계 표시: 점 + "2 / 5 · 단계 이름" */
 export function StepIndicator({ current, total, title }: { current: number; total: number; title?: string }) {
@@ -62,17 +62,38 @@ export function NightDoneFooter({
   backTestId: string
 }) {
   const navigate = useNavigate()
+  // 완료 버튼과 같은 자리에 나타나므로, 연달아 눌러도 완료 안내를 건너뛰지 않게 잠깐 잠가 둡니다.
+  const armed = useArmed('done')
   return (
     <>
-      <Button block size="lg" onClick={() => navigate('/practice', { replace: true })} data-testid={backTestId}>
+      <Button
+        block
+        size="lg"
+        className="practice-hold"
+        disabled={!armed}
+        onClick={() => navigate('/practice', { replace: true })}
+        data-testid={backTestId}
+      >
         훈련으로 돌아가기
       </Button>
       {hasSession ? (
-        <Button block variant="ghost" onClick={() => navigate('/sleep/active', { replace: true })}>
+        <Button
+          block
+          variant="ghost"
+          className="practice-hold"
+          disabled={!armed}
+          onClick={() => navigate('/sleep/active', { replace: true })}
+        >
           수면 화면으로 가기
         </Button>
       ) : from === 'sleep' ? (
-        <Button block variant="ghost" onClick={() => navigate('/sleep', { replace: true })}>
+        <Button
+          block
+          variant="ghost"
+          className="practice-hold"
+          disabled={!armed}
+          onClick={() => navigate('/sleep', { replace: true })}
+        >
           수면 탭으로 돌아가기
         </Button>
       ) : null}

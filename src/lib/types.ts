@@ -96,13 +96,13 @@ export const CUE_VOLUME_LABEL: Record<CueVolume, string> = {
 export interface SleepPlan {
   /** WBTB(자다 깨기) 알람 사용 */
   wbtbEnabled: boolean
-  /** 잠든 뒤 몇 분 후 깨울지 (기본 300 = 5시간) */
+  /** 잠자리에 든 뒤(수면 시작을 누른 뒤) 몇 분 후 깨울지 (기본 300 = 5시간) */
   wbtbAfterMinutes: number
   /** 깨어 있을 시간(분) */
   wbtbAwakeMinutes: number
   /** REM 구간 소리 신호 사용 */
   cueEnabled: boolean
-  /** 잠든 뒤 몇 분 후 신호를 시작할지 (기본 360 = 6시간) */
+  /** 잠자리에 든 뒤 몇 분 후 신호를 시작할지 (기본 360 = 6시간) */
   cueStartAfterMinutes: number
   /** 신호 간격(분) */
   cueIntervalMinutes: number

@@ -2,16 +2,25 @@
  * 현실 확인: 30초쯤 걸리는 3단계 안내 (질문 → 확인 → 다짐).
  * 낮에 진지하게 의심해 보는 습관이 꿈속에서도 같은 물음을 떠올리게 해 줍니다.
  */
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { IconCheck, IconEye, IconHand } from '../../components/icons'
 import { Button, Card, ProgressBar, Screen, SectionTitle } from '../../components/ui'
 import { REALITY_CHECKS } from '../../content/techniques'
 import { todayKey } from '../../lib/dates'
-import { hapticSuccess } from '../../lib/platform'
+import { hapticSuccess, onAppResume } from '../../lib/platform'
 import { realityChecksOn } from '../../lib/stats'
 import { actions, getState, useStore } from '../../lib/store'
 import { CompletionView, StepIndicator } from './parts'
-import { elapsedSeconds, intentionPhrase, useArmed, useClose, useKeepAwake, usePracticeFrom } from './shared'
+import {
+  elapsedSeconds,
+  intentionPhrase,
+  useArmed,
+  useClose,
+  useIdle,
+  useKeepAwake,
+  usePracticeFrom,
+} from './shared'
 import './practice.css'
 
 const STEP_TITLES = ['질문', '확인', '다짐'] as const
@@ -22,6 +31,13 @@ const PROMPTS: readonly string[] = [
   '조금 전 무엇을 하고 있었나요?',
 ]
 
+/** 이만큼 아무 변화가 없으면 화면이 꺼져도 되게 둡니다 */
+const KEEP_AWAKE_IDLE_MS = 3 * 60_000
+/** 완료 화면을 이만큼 넘게 띄워 둔 채 앱을 떠났다가 돌아오면 새 현실 확인으로 시작합니다 */
+const DONE_STALE_MS = 60_000
+/** 진행하다가 이만큼 넘게 지난 뒤에 앱으로 돌아오면 처음 질문부터 다시 시작합니다 */
+const FLOW_STALE_MS = 10 * 60_000
+
 /** 지금까지 기록한 현실 확인 횟수 (확인 방법을 돌아가며 보여 주는 데 씁니다) */
 function loggedRealityChecks(): number {
   let n = 0
@@ -29,7 +45,20 @@ function loggedRealityChecks(): number {
   return n
 }
 
+/**
+ * 현실 확인 알림은 하루에도 여러 번 이 화면을 엽니다. 지난번의 완료 화면이 그대로 남아 있으면
+ * 알림을 눌러도 새 현실 확인을 할 수 없으므로, 아래 두 경우에는 처음 질문부터 새로 시작합니다.
+ *  - 이 주소로 새로 들어왔을 때 (기록 항목이 바뀌면 location.key 가 달라져요)
+ *  - 화면을 켜 둔 채 앱을 떠났다가 한참 뒤에 돌아왔을 때
+ */
 export function RealityCheckScreen() {
+  const location = useLocation()
+  const [round, setRound] = useState(0)
+  const restart = useCallback(() => setRound((n) => n + 1), [])
+  return <RealityCheckFlow key={`${location.key}:${round}`} onRestart={restart} />
+}
+
+function RealityCheckFlow({ onRestart }: { onRestart: () => void }) {
   const { settings, practice } = useStore()
   const from = usePracticeFrom()
   const close = useClose()
@@ -38,8 +67,22 @@ export function RealityCheckScreen() {
   const [startedAt] = useState(() => Date.now())
   const [methodIndex, setMethodIndex] = useState(loggedRealityChecks)
   const loggedRef = useRef(false)
+  /** 완료한 시각 (아직이면 null) */
+  const doneAtRef = useRef<number | null>(null)
   const armed = useArmed(step)
-  useKeepAwake(step < 3)
+  // 하다 만 채로 내려놓아도 화면이 계속 켜져 있지 않게, 한동안 아무 변화가 없으면 화면 꺼짐 방지를 풉니다.
+  const idle = useIdle(`${step}:${methodIndex}`, KEEP_AWAKE_IDLE_MS)
+  useKeepAwake(step < 3 && !idle)
+
+  useEffect(
+    () =>
+      onAppResume(() => {
+        const doneAt = doneAtRef.current
+        const idleMs = Date.now() - (doneAt ?? startedAt)
+        if (idleMs >= (doneAt !== null ? DONE_STALE_MS : FLOW_STALE_MS)) onRestart()
+      }),
+    [startedAt, onRestart],
+  )
 
   const methodCount = REALITY_CHECKS.length
   const method = methodCount > 0 ? REALITY_CHECKS[((methodIndex % methodCount) + methodCount) % methodCount] : undefined
@@ -48,6 +91,7 @@ export function RealityCheckScreen() {
   const finish = (): void => {
     if (loggedRef.current) return
     loggedRef.current = true
+    doneAtRef.current = Date.now()
     actions.logPractice('reality-check', elapsedSeconds(startedAt, 600), method?.id)
     void hapticSuccess()
     setStep(3)
@@ -64,7 +108,8 @@ export function RealityCheckScreen() {
         noTabBar
         testId="rc-screen"
         footer={
-          <Button block size="lg" onClick={close} data-testid="rc-close">
+          // 완료 버튼과 같은 자리에 나타나므로, 연달아 눌러도 완료 안내를 건너뛰지 않게 잠깐 잠가 둡니다.
+          <Button block size="lg" className="practice-hold" disabled={!armed} onClick={close} data-testid="rc-close">
             닫기
           </Button>
         }

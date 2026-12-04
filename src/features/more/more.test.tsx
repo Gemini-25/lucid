@@ -477,7 +477,8 @@ describe('SettingsScreen', () => {
     const user = userEvent.setup()
     renderAt('/more/settings')
     const input = screen.getByTestId<HTMLInputElement>('settings-import')
-    expect(input).toHaveAttribute('accept', '.json,application/json')
+    // 파일 앱에 따라 .json 의 MIME 형식이 달라 회색으로 막힐 수 있으므로 형식 제한을 두지 않습니다.
+    expect(input).not.toHaveAttribute('accept')
     await user.upload(input, new File([text], 'lucid-backup.json', { type: 'application/json' }))
 
     const dialog = await screen.findByTestId('confirm-dialog')
@@ -592,7 +593,7 @@ describe('GuideScreen', () => {
   it('내용 파일의 모든 기법과 안내를 보여 줘요', () => {
     renderAt('/more/guide')
     const guide = screen.getByTestId('guide-screen')
-    expect(guide).toHaveTextContent('연구로 효과가 확인된 방법만 모았어요.')
+    expect(guide).toHaveTextContent('연구에서 다뤄진 방법을 근거 수준과 함께 정리했어요.')
     expect(TECHNIQUES.length).toBeGreaterThan(0)
     expect(guide.querySelectorAll('[data-testid^="guide-item-"]')).toHaveLength(TECHNIQUES.length)
     for (const t of TECHNIQUES) {

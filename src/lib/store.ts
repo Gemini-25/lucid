@@ -8,7 +8,15 @@
 import { Preferences } from '@capacitor/preferences'
 import { useSyncExternalStore } from 'react'
 import { newId } from './id'
-import { defaultData, sanitizeData, sanitizeDream, sanitizePlan, sanitizeSettings } from './sanitize'
+import {
+  PRACTICE_MAX,
+  SESSIONS_MAX,
+  defaultData,
+  sanitizeData,
+  sanitizeDream,
+  sanitizePlan,
+  sanitizeSettings,
+} from './sanitize'
 import { MINUTE, buildSleepSchedule } from './schedule'
 import type {
   AppData,
@@ -50,15 +58,19 @@ function emit(): void {
 }
 
 async function flushDirty(): Promise<void> {
-  const todo = [...dirty]
+  // 정해진 순서(수면 기록 → 진행 중 세션)로, 사이에 기다리지 않고 연달아 보냅니다.
+  // 세션을 끝내는 도중에 앱이 꺼져도 그날 밤 기록이 사라지지 않게 하기 위함입니다.
+  const todo = ALL_SLICES.filter((s) => dirty.has(s))
   dirty.clear()
-  for (const slice of todo) {
-    try {
-      await Preferences.set({ key: KEYS[slice], value: JSON.stringify(state[slice]) })
-    } catch (e) {
-      console.error('[store] 저장 실패', slice, e)
-    }
-  }
+  await Promise.all(
+    todo.map(async (slice) => {
+      try {
+        await Preferences.set({ key: KEYS[slice], value: JSON.stringify(state[slice]) })
+      } catch (e) {
+        console.error('[store] 저장 실패', slice, e)
+      }
+    }),
+  )
 }
 
 function commit(next: AppData, slices: Slice[]): void {
@@ -152,7 +164,7 @@ export const actions = {
   logPractice(type: PracticeType, durationSec = 0, note?: string): PracticeLog {
     const log: PracticeLog = { id: newId(), at: Date.now(), type, durationSec: Math.max(0, Math.round(durationSec)) }
     if (note) log.note = note.slice(0, 200)
-    commit({ ...state, practice: [...state.practice, log] }, ['practice'])
+    commit({ ...state, practice: [...state.practice, log].slice(-PRACTICE_MAX) }, ['practice'])
     return log
   },
 
@@ -223,10 +235,8 @@ export const actions = {
     const s = state.activeSession
     if (!s) return null
     const ended: SleepSession = { ...s, endedAt: Math.max(now, s.startedAt) }
-    commit({ ...state, activeSession: null, sessions: [...state.sessions, ended].slice(-2000) }, [
-      'activeSession',
-      'sessions',
-    ])
+    const sessions = [...state.sessions.filter((x) => x.id !== ended.id), ended].slice(-SESSIONS_MAX)
+    commit({ ...state, activeSession: null, sessions }, ['sessions', 'activeSession'])
     return ended
   },
 
