@@ -23,7 +23,8 @@
     <!--
       앱 코드는 최신 문법(ES2020)이라 아주 오래된 WebView(Chrome 80 미만)에서는 아예 실행되지 않고
       빈 화면만 남습니다. 그럴 때 무엇을 해야 하는지 알려 주는 안내예요.
-      이 스크립트는 그런 WebView 에서도 돌아가야 하므로 옛 문법(var, function)만 씁니다.
+      이 스크립트는 그런 WebView 에서도 돌아가야 하므로 옛 문법(ES5)만 씁니다.
+      (var 와 function 만 쓰고, 인자 목록 끝의 쉼표도 넣지 않습니다)
     -->
     <script>
       ;(function () {
@@ -54,11 +55,11 @@
               show(
                 '<p style="margin:0 0 12px">앱을 시작하지 못했어요. 앱을 완전히 닫았다가 다시 열어 주세요.</p>' +
                   '<p style="margin:0 0 12px">계속 열리지 않는다면:</p>' +
-                  UPDATE,
+                  UPDATE
               )
             }, 3000)
           },
-          true,
+          true
         )
       })()
     </script>

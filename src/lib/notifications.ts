@@ -494,7 +494,7 @@ export function syncDailyReminders(settings: Settings, now: Date = new Date()): 
         at: refill.at,
         kind: 'refill',
         title: '루시드 알림이 곧 멈춰요',
-        body: '앱을 오래 열지 않아 예약해 둔 알림이 오늘로 끝나요. 한 번 열어 주시면 다시 채워 둘게요.',
+        body: '앱을 오래 열지 않아 예약해 둔 알림이 곧 끝나요. 한 번 열어 주시면 다시 채워 둘게요.',
         channelId: CHANNEL.morning,
         exact: false,
       })
