@@ -224,3 +224,30 @@ test('꿈 일기: 태그를 적다가 아래의 다른 버튼을 눌러도 그 �
   await expect(page.getByTestId('editor-tags').getByRole('button', { name: '학교 삭제' })).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+test('꿈 일기: 키보드가 올라온 좁은 화면에서도, 꿈 신호를 적다가 아래 태그 칩을 누르면 그 칩이 눌린다', async ({ page }) => {
+  const errors = collectErrors(page)
+  await seed(page)
+  // 키보드가 올라와 화면 높이가 줄어든 상태. 꿈 신호 입력 칸의 윗부분이 화면 밖으로 밀려나 있게 됩니다.
+  await page.setViewportSize({ width: 412, height: 500 })
+  await page.goto('/#/journal/new')
+  await page.getByTestId('editor-content').fill('긴 복도를 걸었다.')
+  const tags = page.getByTestId('editor-tags')
+  const signs = page.getByTestId('editor-signs')
+  await tags.getByRole('textbox').fill('학교')
+  await tags.getByRole('button', { name: '추가' }).tap()
+  await expect(tags.getByRole('button', { name: '학교 삭제' })).toBeVisible()
+
+  await signs.getByRole('textbox').fill('숫자가 바뀜')
+  await tags.getByRole('button', { name: '학교 삭제' }).tap()
+  await expect(signs.getByRole('button', { name: '숫자가 바뀜 삭제' })).toBeVisible()
+  await expect(tags.getByRole('button', { name: '학교 삭제' })).toHaveCount(0)
+
+  // 같은 높이에서 태그를 적다가 바로 아래 기법 칩을 눌러도 눌려야 해요
+  await tags.getByRole('textbox').fill('바다')
+  const mild = page.getByTestId('editor-techniques').getByRole('button', { name: 'MILD' })
+  await mild.tap()
+  await expect(tags.getByRole('button', { name: '바다 삭제' })).toBeVisible()
+  await expect(mild).toHaveAttribute('aria-pressed', 'true')
+  expect(errors).toEqual([])
+})

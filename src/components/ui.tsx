@@ -345,20 +345,20 @@ export function TagInput({
   const [text, setText] = useState('')
   const full = value.length >= max
   const wrapRef = useRef<HTMLDivElement>(null)
-  /** 입력 칸을 떠나며 태그가 들어갈 때, 그 직전의 높이 (아래에서 눌리고 있는 버튼이 밀리지 않게 보정할 기준) */
-  const heightBeforeBlurRef = useRef<number | null>(null)
+  /** 입력 칸을 떠나며 태그가 들어갈 때 눌리고 있던 버튼과, 그 직전의 화면상 위치 */
+  const pressedRef = useRef<{ el: Element; top: number } | null>(null)
 
-  // 아래쪽 버튼을 누르는 순간 태그가 들어가 화면이 밀리면 그 버튼이 눌리지 않습니다.
-  // 늘어난 높이만큼 스크롤을 옮겨, 누르고 있던 버튼이 손가락 아래에 그대로 있게 합니다.
+  // 다른 버튼을 누르는 순간 태그가 들어가 화면이 밀리면 그 버튼이 눌리지 않습니다.
+  // 누르고 있던 버튼이 실제로 움직인 만큼만 스크롤을 되돌려, 손가락 아래에 그대로 있게 합니다.
+  // (브라우저가 스스로 위치를 맞춰 준 경우에는 움직임이 0 이라 아무것도 하지 않아요)
   useLayoutEffect(() => {
-    const before = heightBeforeBlurRef.current
-    if (before === null) return
-    heightBeforeBlurRef.current = null
-    const wrap = wrapRef.current
-    const scroller = wrap?.closest<HTMLElement>('.screen-body')
-    if (!wrap || !scroller) return
-    const delta = wrap.offsetHeight - before
-    if (delta !== 0) scroller.scrollTop += delta
+    const pressed = pressedRef.current
+    if (pressed === null) return
+    pressedRef.current = null
+    const scroller = pressed.el.closest<HTMLElement>('.screen-body')
+    if (!scroller) return
+    const moved = pressed.el.getBoundingClientRect().top - pressed.top
+    if (moved !== 0) scroller.scrollTop += moved
   })
   /** 넣었거나 넣을 필요가 없으면 true. 가득 차서 못 넣었으면 false (적은 글을 지우지 않도록). */
   const add = (raw: string): boolean => {
@@ -412,15 +412,14 @@ export function TagInput({
           // (앱이 뒤로 가면서 포커스를 잃은 경우는 쓰던 글을 그대로 둡니다)
           onBlur={(e) => {
             if (!document.hasFocus()) return
-            const wrap = wrapRef.current
             const next = e.relatedTarget
-            const below =
-              wrap !== null &&
-              next instanceof Node &&
-              !wrap.contains(next) &&
-              (wrap.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
-              wrap.closest('.screen-body')?.contains(next) === true
-            if (below && text.trim() !== '') heightBeforeBlurRef.current = wrap.offsetHeight
+            // 같은 화면(스크롤 영역) 안의 다른 버튼을 누르는 중이라면 그 위치를 기억해 둡니다.
+            // 태그가 실제로 들어가 다시 그려질 때만 기억해야, 다음 번에 엉뚱하게 쓰이지 않아요.
+            const sameScroller =
+              next instanceof Element && wrapRef.current?.closest('.screen-body')?.contains(next) === true
+            if (sameScroller && !full && text.trim() !== '') {
+              pressedRef.current = { el: next, top: next.getBoundingClientRect().top }
+            }
             commit()
           }}
           onKeyDown={(e) => {
