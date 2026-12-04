@@ -1,0 +1,681 @@
+/**
+ * 공용 UI 컴포넌트. 스타일은 styles/app.css 에 있습니다.
+ * 화면에서는 이 파일의 컴포넌트와 app.css 의 유틸 클래스만 사용하세요.
+ */
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ButtonHTMLAttributes,
+  type ReactNode,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router-dom'
+import { IconBack, IconStar } from './icons'
+
+function cx(...parts: Array<string | false | null | undefined>): string {
+  return parts.filter(Boolean).join(' ')
+}
+
+/* ------------------------------ Screen ------------------------------ */
+
+export interface ScreenProps {
+  /** 헤더 제목. 생략하면 헤더 없이 본문만 표시 */
+  title?: string
+  /** true: 뒤로 가기(history back), 문자열: 해당 경로로 이동, 함수: 직접 처리 */
+  back?: boolean | string | (() => void)
+  /** 헤더 오른쪽 액션 */
+  right?: ReactNode
+  /** 화면 아래 고정 영역 (주요 버튼 등) */
+  footer?: ReactNode
+  /** 탭바가 없는 전체 화면이면 true (하단 안전 영역 처리) */
+  noTabBar?: boolean
+  /** 본문 클래스 추가 */
+  bodyClassName?: string
+  className?: string
+  children: ReactNode
+  /** 테스트용 식별자 */
+  testId?: string
+}
+
+/** 화면 한 장의 표준 레이아웃 (헤더 + 스크롤 본문 + 고정 푸터) */
+export function Screen({
+  title,
+  back,
+  right,
+  footer,
+  noTabBar,
+  bodyClassName,
+  className,
+  children,
+  testId,
+}: ScreenProps) {
+  const navigate = useNavigate()
+  const onBack = useCallback(() => {
+    if (typeof back === 'function') back()
+    else if (typeof back === 'string') navigate(back, { replace: true })
+    else if (window.history.length > 1) navigate(-1)
+    else navigate('/', { replace: true })
+  }, [back, navigate])
+  const hasHeader = title !== undefined
+  return (
+    <div className={cx('screen', noTabBar && 'no-tabbar', className)} data-testid={testId}>
+      {hasHeader && (
+        <header className="screen-header">
+          {back ? (
+            <button type="button" className="icon-btn" aria-label="뒤로" onClick={onBack}>
+              <IconBack />
+            </button>
+          ) : null}
+          <h1>{title}</h1>
+          {right ? <div className="header-actions">{right}</div> : null}
+        </header>
+      )}
+      <main className={cx('screen-body', !hasHeader && 'no-header', bodyClassName)}>{children}</main>
+      {footer ? <div className="screen-footer">{footer}</div> : null}
+    </div>
+  )
+}
+
+/* ------------------------------ Button ------------------------------ */
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'gold'
+  size?: 'sm' | 'md' | 'lg'
+  block?: boolean
+  icon?: ReactNode
+}
+
+export function Button({
+  variant = 'primary',
+  size = 'md',
+  block,
+  icon,
+  className,
+  children,
+  type,
+  ...rest
+}: ButtonProps) {
+  return (
+    <button
+      type={type ?? 'button'}
+      className={cx(
+        'btn',
+        `btn-${variant}`,
+        size === 'sm' && 'btn-sm',
+        size === 'lg' && 'btn-lg',
+        block && 'btn-block',
+        className,
+      )}
+      {...rest}
+    >
+      {icon}
+      {children}
+    </button>
+  )
+}
+
+export function IconButton({
+  label,
+  children,
+  className,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button type="button" className={cx('icon-btn', className)} aria-label={label} {...rest}>
+      {children}
+    </button>
+  )
+}
+
+/* ------------------------------ Card ------------------------------ */
+
+export interface CardProps {
+  variant?: 'default' | 'highlight' | 'gold' | 'danger'
+  tight?: boolean
+  onClick?: () => void
+  className?: string
+  children: ReactNode
+  testId?: string
+  ariaLabel?: string
+}
+
+/** onClick 을 주면 버튼으로 렌더링됩니다. */
+export function Card({ variant = 'default', tight, onClick, className, children, testId, ariaLabel }: CardProps) {
+  const cls = cx('card', variant !== 'default' && variant, tight && 'tight', className)
+  if (onClick) {
+    return (
+      <button type="button" className={cls} onClick={onClick} data-testid={testId} aria-label={ariaLabel}>
+        {children}
+      </button>
+    )
+  }
+  return (
+    <div className={cls} data-testid={testId}>
+      {children}
+    </div>
+  )
+}
+
+export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="section-title">
+      <span>{children}</span>
+      {right}
+    </div>
+  )
+}
+
+/* ------------------------------ Form ------------------------------ */
+
+export function Field({
+  label,
+  hint,
+  children,
+  htmlFor,
+}: {
+  label: string
+  hint?: string
+  children: ReactNode
+  htmlFor?: string
+}) {
+  return (
+    <div className="field">
+      <label htmlFor={htmlFor}>{label}</label>
+      {children}
+      {hint ? <span className="hint">{hint}</span> : null}
+    </div>
+  )
+}
+
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled,
+  testId,
+}: {
+  checked: boolean
+  onChange: (next: boolean) => void
+  /** 접근성 라벨 (필수) */
+  label: string
+  disabled?: boolean
+  testId?: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      data-testid={testId}
+      onClick={() => onChange(!checked)}
+    />
+  )
+}
+
+/** 라벨 + 설명 + 스위치 한 줄 */
+export function ToggleRow({
+  title,
+  description,
+  checked,
+  onChange,
+  disabled,
+  testId,
+}: {
+  title: string
+  description?: string
+  checked: boolean
+  onChange: (next: boolean) => void
+  disabled?: boolean
+  testId?: string
+}) {
+  return (
+    <div className="row-between">
+      <div className="grow">
+        <div className="h3">{title}</div>
+        {description ? <div className="small muted">{description}</div> : null}
+      </div>
+      <Toggle checked={checked} onChange={onChange} label={title} disabled={disabled} testId={testId} />
+    </div>
+  )
+}
+
+export function Stepper({
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  format,
+  label,
+  testId,
+}: {
+  value: number
+  onChange: (next: number) => void
+  min: number
+  max: number
+  step?: number
+  /** 값 표시 형식 (예: 분 → '5시간') */
+  format?: (v: number) => string
+  /** 접근성 라벨 */
+  label: string
+  testId?: string
+}) {
+  const clamp = (v: number) => Math.min(max, Math.max(min, v))
+  return (
+    <div className="stepper" role="group" aria-label={label} data-testid={testId}>
+      <button type="button" aria-label={`${label} 줄이기`} disabled={value <= min} onClick={() => onChange(clamp(value - step))}>
+        −
+      </button>
+      <span className="stepper-value" aria-live="polite">
+        {format ? format(value) : value}
+      </span>
+      <button type="button" aria-label={`${label} 늘리기`} disabled={value >= max} onClick={() => onChange(clamp(value + step))}>
+        +
+      </button>
+    </div>
+  )
+}
+
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+}: {
+  value: T
+  onChange: (next: T) => void
+  options: ReadonlyArray<{ value: T; label: string }>
+  /** 접근성 라벨 */
+  label: string
+}) {
+  return (
+    <div className="segmented" role="group" aria-label={label}>
+      {options.map((o) => (
+        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Chip({
+  selected,
+  onClick,
+  children,
+}: {
+  selected?: boolean
+  onClick?: () => void
+  children: ReactNode
+}) {
+  if (!onClick) return <span className={cx('chip', 'static', selected && 'selected')}>{children}</span>
+  return (
+    <button type="button" className="chip" aria-pressed={!!selected} onClick={onClick}>
+      {children}
+    </button>
+  )
+}
+
+/**
+ * 자유 입력 태그 편집기: 추천 목록에서 고르거나 직접 입력해 추가합니다.
+ */
+export function TagInput({
+  value,
+  onChange,
+  suggestions = [],
+  placeholder = '입력 후 추가',
+  max = 20,
+  label,
+}: {
+  value: string[]
+  onChange: (next: string[]) => void
+  suggestions?: string[]
+  placeholder?: string
+  max?: number
+  /** 접근성 라벨 */
+  label: string
+}) {
+  const [text, setText] = useState('')
+  const add = (raw: string) => {
+    const t = raw.trim().slice(0, 30)
+    if (!t || value.includes(t) || value.length >= max) return
+    onChange([...value, t])
+  }
+  const commit = () => {
+    add(text)
+    setText('')
+  }
+  const rest = suggestions.filter((s) => !value.includes(s))
+  return (
+    <div className="stack-sm">
+      {value.length > 0 && (
+        <div className="row-wrap">
+          {value.map((t) => (
+            <button
+              key={t}
+              type="button"
+              className="chip selected"
+              aria-label={`${t} 삭제`}
+              onClick={() => onChange(value.filter((v) => v !== t))}
+            >
+              {t} ✕
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="row">
+        <input
+          className="input grow"
+          value={text}
+          aria-label={label}
+          placeholder={placeholder}
+          maxLength={30}
+          enterKeyHint="done"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              commit()
+            }
+          }}
+        />
+        <Button variant="secondary" size="sm" onClick={commit} disabled={!text.trim()}>
+          추가
+        </Button>
+      </div>
+      {rest.length > 0 && (
+        <div className="row-wrap">
+          {rest.slice(0, 12).map((s) => (
+            <button key={s} type="button" className="chip" aria-pressed={false} onClick={() => add(s)}>
+              + {s}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function Stars({
+  value,
+  onChange,
+  label = '선명도',
+}: {
+  value: number
+  /** 생략하면 읽기 전용 */
+  onChange?: (next: number) => void
+  label?: string
+}) {
+  if (!onChange) {
+    return (
+      <span className="stars readonly" role="img" aria-label={`${label} ${value}/5`}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <span key={n} className={n <= value ? 'on' : undefined}>
+            <IconStar />
+          </span>
+        ))}
+      </span>
+    )
+  }
+  return (
+    <div className="stars" role="group" aria-label={label}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          className={n <= value ? 'on' : undefined}
+          aria-label={`${label} ${n}점`}
+          aria-pressed={n === value}
+          onClick={() => onChange(n)}
+        >
+          <IconStar />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Badge({
+  variant = 'primary',
+  children,
+}: {
+  variant?: 'primary' | 'gold' | 'success' | 'neutral'
+  children: ReactNode
+}) {
+  return <span className={cx('badge', variant !== 'primary' && variant)}>{children}</span>
+}
+
+export function EmptyState({
+  emoji,
+  title,
+  description,
+  action,
+}: {
+  emoji: string
+  title: string
+  description?: string
+  action?: ReactNode
+}) {
+  return (
+    <div className="empty">
+      <div className="empty-emoji" aria-hidden="true">
+        {emoji}
+      </div>
+      <div className="h2">{title}</div>
+      {description ? <div className="small">{description}</div> : null}
+      {action}
+    </div>
+  )
+}
+
+export function Stat({ value, label, gold }: { value: ReactNode; label: string; gold?: boolean }) {
+  return (
+    <div className="stat">
+      <span className={cx('stat-value', gold && 'gold')}>{value}</span>
+      <span className="stat-label">{label}</span>
+    </div>
+  )
+}
+
+/** 0~1 진행 막대 */
+export function ProgressBar({ value, gold, label }: { value: number; gold?: boolean; label?: string }) {
+  const pct = Math.round(Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0)) * 100)
+  return (
+    <div className="bar-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={label}>
+      <div className={cx('bar-fill', gold && 'gold')} style={{ width: `${pct}%` }} />
+    </div>
+  )
+}
+
+/** 원형 진행 링. progress 0~1, 가운데에 children 표시 */
+export function ProgressRing({
+  progress,
+  size = 220,
+  stroke = 10,
+  color = 'var(--primary)',
+  children,
+}: {
+  progress: number
+  size?: number
+  stroke?: number
+  color?: string
+  children?: ReactNode
+}) {
+  const p = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 0))
+  const r = (size - stroke) / 2
+  const c = 2 * Math.PI * r
+  return (
+    <div className="ring" style={{ width: size, height: size }}>
+      <svg width={size} height={size} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(255,255,255,0.1)" strokeWidth={stroke} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke={color}
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - p)}
+          style={{ transition: 'stroke-dashoffset 0.4s linear' }}
+        />
+      </svg>
+      <div className="ring-center">{children}</div>
+    </div>
+  )
+}
+
+/* ------------------------------ Modal ------------------------------ */
+
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  testId,
+}: {
+  open: boolean
+  onClose: () => void
+  title?: string
+  children: ReactNode
+  testId?: string
+}) {
+  const titleId = useId()
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKey)
+    ref.current?.focus()
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+  if (!open) return null
+  return createPortal(
+    <div
+      className="modal-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <div
+        ref={ref}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        tabIndex={-1}
+        data-testid={testId}
+      >
+        {title ? <h2 id={titleId}>{title}</h2> : null}
+        {children}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+export function ConfirmDialog({
+  open,
+  title,
+  message,
+  confirmLabel = '확인',
+  cancelLabel = '취소',
+  danger,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean
+  title: string
+  message?: ReactNode
+  confirmLabel?: string
+  cancelLabel?: string
+  danger?: boolean
+  onConfirm: () => void
+  onCancel: () => void
+}) {
+  return (
+    <Modal open={open} onClose={onCancel} title={title} testId="confirm-dialog">
+      {message ? <div className="muted">{message}</div> : null}
+      <div className="modal-actions">
+        <Button variant="secondary" onClick={onCancel}>
+          {cancelLabel}
+        </Button>
+        <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>
+          {confirmLabel}
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+
+/* ------------------------------ Toast ------------------------------ */
+
+type ToastItem = { id: number; text: string }
+let toastSeq = 0
+const toastSubscribers = new Set<(t: ToastItem) => void>()
+
+/** 화면 아래에 잠깐 표시되는 안내 문구 */
+export function toast(text: string): void {
+  const item = { id: ++toastSeq, text }
+  toastSubscribers.forEach((fn) => fn(item))
+}
+
+/** App 에 한 번만 배치합니다. */
+export function ToastHost() {
+  const [items, setItems] = useState<ToastItem[]>([])
+  useEffect(() => {
+    const timers = new Set<number>()
+    const onToast = (t: ToastItem) => {
+      setItems((prev) => [...prev.slice(-2), t])
+      const timer = window.setTimeout(() => {
+        timers.delete(timer)
+        setItems((prev) => prev.filter((x) => x.id !== t.id))
+      }, 2600)
+      timers.add(timer)
+    }
+    toastSubscribers.add(onToast)
+    return () => {
+      toastSubscribers.delete(onToast)
+      timers.forEach((t) => window.clearTimeout(t))
+    }
+  }, [])
+  if (items.length === 0) return null
+  return (
+    <div className="toast-host" role="status" aria-live="polite">
+      {items.map((t) => (
+        <div key={t.id} className="toast">
+          {t.text}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/* ------------------------------ Hooks ------------------------------ */
+
+/**
+ * 1초마다 갱신되는 현재 시각(ms). 타이머/시계 화면에서 사용합니다.
+ * 화면이 다시 보일 때 즉시 갱신되므로 백그라운드에서 돌아와도 시간이 맞습니다.
+ */
+export function useNow(intervalMs = 1000): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const tick = () => setNow(Date.now())
+    const id = window.setInterval(tick, intervalMs)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', tick)
+    }
+  }, [intervalMs])
+  return now
+}

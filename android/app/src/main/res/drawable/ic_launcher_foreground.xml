@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 초승달 -->
+    <path android:pathData="M50.42,34.06 A21,21 0 1,0 71.91,61.68 A17.5,17.5 0 0,1 50.42,34.06 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="34"
+                android:startY="36"
+                android:endX="68"
+                android:endY="76">
+                <item android:offset="0" android:color="#FFFFF1C4" />
+                <item android:offset="1" android:color="#FFF2C861" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- 별 -->
+    <path
+        android:fillColor="#FFCFC6FF"
+        android:pathData="M67,38 L68.6,42.4 L73,44 L68.6,45.6 L67,50 L65.4,45.6 L61,44 L65.4,42.4 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M74.5,52 L75.3,54.2 L77.5,55 L75.3,55.8 L74.5,58 L73.7,55.8 L71.5,55 L73.7,54.2 Z" />
+</vector>

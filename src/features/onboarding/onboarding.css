@@ -1,0 +1,75 @@
+/* 온보딩 전용 스타일 (모든 클래스는 onboarding- 으로 시작합니다) */
+
+.onboarding-dots {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: 24px;
+}
+
+.onboarding-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-full);
+  background: rgba(255, 255, 255, 0.2);
+  transition:
+    width 0.2s,
+    background 0.2s;
+}
+
+.onboarding-dot.onboarding-dot-done {
+  background: rgba(157, 140, 255, 0.55);
+}
+
+.onboarding-dot.onboarding-dot-on {
+  width: 24px;
+  background: var(--primary);
+}
+
+.onboarding-step {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  outline: none;
+}
+
+.onboarding-moon {
+  font-size: 4.4rem;
+  line-height: 1;
+}
+
+.onboarding-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.onboarding-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.onboarding-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.onboarding-result {
+  min-height: 24px;
+}
+
+/* 단계가 바뀐 직후 잠깐 눌리지 않는 버튼: 깜빡여 보이지 않도록 흐리게 만들지 않습니다 */
+.btn.onboarding-wait:disabled {
+  opacity: 1;
+  cursor: default;
+}

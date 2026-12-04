@@ -1,0 +1,330 @@
+/**
+ * SSILD (감각 유도법): 눈을 감고 시각 → 청각 → 촉각 순서로 주의를 옮기는 주기를 반복합니다.
+ * 진행은 시작 시각과 멈춰 있던 시간만으로 계산하므로 앱이 잠깐 백그라운드에 있었어도 어긋나지 않아요.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { IconCheck, IconMoon, IconPause, IconPlay } from '../../components/icons'
+import { Badge, Button, Card, ProgressRing, Screen, Segmented, useNow } from '../../components/ui'
+import { playSound, playTicks, stopAllSounds } from '../../lib/audio'
+import { formatClock } from '../../lib/dates'
+import { hapticBuzz } from '../../lib/platform'
+import { useStore } from '../../lib/store'
+import { CompletionView, NightDoneFooter } from './parts'
+import { completeNightPractice, useArmed, useKeepAwake, usePracticeFrom } from './shared'
+import {
+  SENSE_HINT,
+  SENSE_LABEL,
+  SSILD_QUICK_CYCLES,
+  SSILD_QUICK_SECONDS,
+  buildSsildTimeline,
+  ssildPhaseIndexAt,
+  type SsildTimeline,
+} from './timelines'
+import './practice.css'
+
+type View = 'intro' | 'run' | 'finish' | 'done'
+type CycleOption = '4' | '5' | '6'
+type SecondsOption = '20' | '30'
+
+const CYCLE_OPTIONS: ReadonlyArray<{ value: CycleOption; label: string }> = [
+  { value: '4', label: '4회' },
+  { value: '5', label: '5회' },
+  { value: '6', label: '6회' },
+]
+const SECONDS_OPTIONS: ReadonlyArray<{ value: SecondsOption; label: string }> = [
+  { value: '20', label: '20초' },
+  { value: '30', label: '30초' },
+]
+
+/* ------------------------------ 진행 화면 ------------------------------ */
+
+function SsildRun({
+  timeline,
+  onFinished,
+  onStop,
+}: {
+  timeline: SsildTimeline
+  onFinished: () => void
+  onStop: () => void
+}) {
+  const now = useNow(250)
+  const [startedAt] = useState(() => Date.now())
+  const [pausedAt, setPausedAt] = useState<number | null>(null)
+  const [pausedMs, setPausedMs] = useState(0)
+  /** 다시 시작한 시각. useNow 값이 조금 늦게 따라와도 시간이 거꾸로 가지 않게 합니다. */
+  const [anchor, setAnchor] = useState(startedAt)
+  /** 신호를 이미 울린 마지막 단계 번호 */
+  const firedRef = useRef(-1)
+  const finishedRef = useRef(false)
+  const stopTicksRef = useRef<(() => void) | null>(null)
+  const armed = useArmed('run', 400)
+  useKeepAwake(true)
+
+  const paused = pausedAt !== null
+  const clock = pausedAt ?? Math.max(now, anchor)
+  const elapsed = Math.min(timeline.totalMs, Math.max(0, clock - startedAt - pausedMs))
+  const finished = elapsed >= timeline.totalMs
+  const index = ssildPhaseIndexAt(timeline, elapsed)
+  const phase = index < timeline.phases.length ? timeline.phases[index] : undefined
+
+  // 화면을 떠나면 남은 틱 소리를 멈춥니다. (개발 모드의 이펙트 재실행에서도 신호가 한 번만 울리도록 되돌려 둡니다)
+  useEffect(() => {
+    return () => {
+      stopTicksRef.current?.()
+      stopTicksRef.current = null
+      firedRef.current = -1
+    }
+  }, [])
+
+  // 단계가 바뀔 때마다 한 번씩: 틱 소리(시각 1, 청각 2, 촉각 3) + 짧은 진동
+  useEffect(() => {
+    if (finished || paused || !phase) return
+    if (index <= firedRef.current) return
+    firedRef.current = index
+    stopTicksRef.current?.()
+    stopTicksRef.current = playTicks(phase.ticks)
+    void hapticBuzz(120)
+  }, [index, phase, finished, paused])
+
+  useEffect(() => {
+    if (!finished || finishedRef.current) return
+    finishedRef.current = true
+    stopTicksRef.current?.()
+    stopTicksRef.current = null
+    onFinished()
+  }, [finished, onFinished])
+
+  const togglePause = (): void => {
+    const t = Date.now()
+    if (pausedAt === null) {
+      setPausedAt(t)
+      return
+    }
+    setPausedMs((ms) => ms + Math.max(0, t - pausedAt))
+    setPausedAt(null)
+    setAnchor(t)
+  }
+
+  const remainingSec = Math.ceil((timeline.totalMs - elapsed) / 1000)
+  const cycleLabel = phase
+    ? `${phase.kind === 'quick' ? '빠른 주기' : '느린 주기'} ${phase.cycle}/${phase.cycleCount}`
+    : '마무리'
+
+  return (
+    <Screen
+      title="SSILD"
+      back
+      noTabBar
+      testId="ssild-screen"
+      footer={
+        <div className="practice-footer-row">
+          <Button
+            variant="secondary"
+            size="lg"
+            className="practice-hold"
+            disabled={!armed}
+            onClick={onStop}
+            data-testid="ssild-stop"
+          >
+            그만하기
+          </Button>
+          <Button
+            size="lg"
+            className="practice-footer-main practice-hold"
+            disabled={!armed}
+            icon={paused ? <IconPlay /> : <IconPause />}
+            onClick={togglePause}
+            data-testid="ssild-pause"
+          >
+            {paused ? '계속' : '일시정지'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="fill-center" data-testid="ssild-run">
+        <Badge variant={phase?.kind === 'slow' ? 'gold' : 'primary'}>
+          <span data-testid="ssild-cycle">{cycleLabel}</span>
+        </Badge>
+        <ProgressRing progress={timeline.totalMs > 0 ? elapsed / timeline.totalMs : 1} size={240}>
+          <div className="practice-sense" data-testid="ssild-phase">
+            {phase ? SENSE_LABEL[phase.sense] : '끝'}
+          </div>
+          <div className="small muted" data-testid="ssild-remaining">
+            남은 시간 {formatClock(remainingSec)}
+          </div>
+        </ProgressRing>
+        <p className="muted practice-run-hint">{phase ? SENSE_HINT[phase.sense] : ''}</p>
+        <p className="small gold" aria-live="polite">
+          {paused ? '잠시 멈췄어요. 준비되면 계속을 눌러 주세요.' : ' '}
+        </p>
+      </div>
+    </Screen>
+  )
+}
+
+/* ------------------------------ 화면 ------------------------------ */
+
+export function SsildScreen() {
+  const { activeSession } = useStore()
+  const from = usePracticeFrom()
+  const navigate = useNavigate()
+  const [cycles, setCycles] = useState<CycleOption>('4')
+  const [seconds, setSeconds] = useState<SecondsOption>('20')
+  const [view, setView] = useState<View>('intro')
+  const [timeline, setTimeline] = useState<SsildTimeline | null>(null)
+  const [runKey, setRunKey] = useState(0)
+  const loggedRef = useRef(false)
+
+  // 화면을 떠날 때 울리던 소리를 모두 멈춥니다.
+  useEffect(() => {
+    return () => stopAllSounds()
+  }, [])
+
+  const preview = useMemo(() => buildSsildTimeline(Number(cycles), Number(seconds)), [cycles, seconds])
+
+  const start = (): void => {
+    loggedRef.current = false
+    setTimeline(preview)
+    setRunKey((k) => k + 1)
+    setView('run')
+  }
+
+  const handleFinished = useCallback(() => {
+    playSound('bell')
+    void hapticBuzz(400)
+    setView('finish')
+  }, [])
+
+  const handleStop = useCallback(() => setView('intro'), [])
+
+  const complete = (): void => {
+    if (loggedRef.current || !timeline) return
+    loggedRef.current = true
+    const result = completeNightPractice('ssild', Math.round(timeline.totalMs / 1000), from, navigate)
+    if (result === 'stay') setView('done')
+  }
+
+  if (view === 'run' && timeline) {
+    return <SsildRun key={runKey} timeline={timeline} onFinished={handleFinished} onStop={handleStop} />
+  }
+
+  if (view === 'finish' && timeline) {
+    return (
+      <Screen
+        title="SSILD"
+        back
+        noTabBar
+        testId="ssild-screen"
+        footer={
+          <Button
+            block
+            size="lg"
+            variant="gold"
+            icon={<IconCheck />}
+            onClick={complete}
+            data-testid="ssild-done"
+          >
+            완료
+          </Button>
+        }
+      >
+        <div className="fill-center fade-in" data-testid="ssild-finish">
+          <div className="practice-hero-mark practice-gold" aria-hidden="true">
+            <IconMoon />
+          </div>
+          <h2 className="display">주기를 모두 마쳤어요</h2>
+          <p className="muted">이제 가장 편한 자세로 돌아누워 그대로 잠드세요. 더는 아무것도 하지 않아도 돼요.</p>
+          {from === 'wbtb' && activeSession ? (
+            <p className="tiny faint">완료를 누르면 수면 화면으로 돌아가요.</p>
+          ) : null}
+        </div>
+      </Screen>
+    )
+  }
+
+  if (view === 'done') {
+    return (
+      <Screen
+        title="SSILD"
+        back
+        noTabBar
+        testId="ssild-screen"
+        footer={<NightDoneFooter from={from} hasSession={activeSession !== null} backTestId="ssild-back" />}
+      >
+        <CompletionView
+          testId="ssild-complete"
+          title="SSILD를 마쳤어요"
+          description="이제 아무것도 하지 않아도 돼요. 편안히 잠들어 보세요."
+        />
+      </Screen>
+    )
+  }
+
+  const minutes = Math.max(1, Math.round(preview.totalMs / 60_000))
+
+  return (
+    <Screen
+      title="SSILD"
+      back
+      noTabBar
+      testId="ssild-screen"
+      footer={
+        <Button block size="lg" icon={<IconPlay />} onClick={start} data-testid="ssild-start">
+          시작
+        </Button>
+      }
+    >
+      <div className="stack">
+        <p>
+          눈을 감고 누운 채로 <strong>시각 → 청각 → 촉각</strong> 순서로 주의를 옮겨 가는 연습이에요.
+        </p>
+        <p className="muted">
+          무언가를 보거나 들으려고 애쓰지 않아요. 힘을 빼고, 느껴지는 것을 그저 지켜보기만 하면 돼요.
+        </p>
+        <p className="small muted">
+          {from === 'wbtb'
+            ? '밤중에 잠깐 깬 지금이 SSILD를 하기에 잘 맞는 때예요.'
+            : '밤중에 잠깐 깼다가(WBTB) 다시 잠들기 전에 하면 가장 잘 맞아요.'}
+        </p>
+      </div>
+
+      <Card>
+        <ol className="steps">
+          <li>
+            빠른 주기 {SSILD_QUICK_CYCLES}번 — 감각마다 {SSILD_QUICK_SECONDS}초씩 가볍게 훑어요.
+          </li>
+          <li>
+            느린 주기 {cycles}번 — 감각마다 {seconds}초씩 천천히 머물러요.
+          </li>
+          <li>끝나면 가장 편한 자세로 돌아누워 그대로 잠들어요.</li>
+        </ol>
+      </Card>
+
+      <Card testId="ssild-settings" className="practice-touch">
+        <div className="field">
+          <span className="field-label">느린 주기 횟수</span>
+          <Segmented value={cycles} onChange={setCycles} options={CYCLE_OPTIONS} label="느린 주기 횟수" />
+        </div>
+        <div className="field">
+          <span className="field-label">감각당 시간</span>
+          <Segmented value={seconds} onChange={setSeconds} options={SECONDS_OPTIONS} label="감각당 시간" />
+        </div>
+        <div className="row-between small">
+          <span className="muted">전체 시간</span>
+          <span className="h3" data-testid="ssild-total">
+            약 {minutes}분
+          </span>
+        </div>
+      </Card>
+
+      <Card variant="gold" tight>
+        <p className="small">
+          눈을 감고 있어도 알 수 있게 소리와 진동으로 알려 드려요. 틱 1번은 시각, 2번은 청각, 3번은 촉각이에요. 모두
+          끝나면 종소리가 울려요.
+        </p>
+        <p className="tiny muted">소리는 미디어 음량을 따라가요. 시작하기 전에 편안한 크기로 맞춰 두세요.</p>
+      </Card>
+    </Screen>
+  )
+}

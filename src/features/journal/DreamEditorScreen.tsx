@@ -1,0 +1,383 @@
+import { useId, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import {
+  Button,
+  Card,
+  Chip,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Screen,
+  Stars,
+  TagInput,
+  ToggleRow,
+  toast,
+} from '../../components/ui'
+import { todayKey } from '../../lib/dates'
+import { hapticSuccess } from '../../lib/platform'
+import { actions, useStore } from '../../lib/store'
+import {
+  MOODS,
+  MOOD_EMOJI,
+  MOOD_LABEL,
+  TECHNIQUE_KEYS,
+  TECHNIQUE_LABEL,
+  type AppData,
+  type DreamEntry,
+  type TechniqueKey,
+} from '../../lib/types'
+import { clearDraft, readDraft, useDraftAutosave } from './draft'
+import {
+  CONTENT_MAX,
+  SIGNS_MAX,
+  TAGS_MAX,
+  TITLE_MAX,
+  cameFromDetail,
+  effectiveDate,
+  formFromDream,
+  formsEqual,
+  mergeSigns,
+  newDreamDefaults,
+  normalizeTags,
+  orderTechniques,
+  signSuggestions,
+  tagSuggestions,
+  toDreamInput,
+  type DreamForm,
+} from './journal-utils'
+import './journal.css'
+
+interface EditorBoot {
+  /** 아무것도 쓰지 않은 상태의 값 (새 기록의 기본값 또는 저장된 기록) */
+  baseline: DreamForm
+  /** 화면을 열 때 폼에 채울 값 (임시 저장을 불러왔다면 그 내용) */
+  initial: DreamForm
+  /** 임시 저장을 불러왔는지 */
+  restored: boolean
+}
+
+function bootEditor(dream: DreamEntry | null, data: Pick<AppData, 'sessions' | 'activeSession'>): EditorBoot {
+  if (dream) {
+    const form = formFromDream(dream)
+    return { baseline: form, initial: form, restored: false }
+  }
+  const baseline = newDreamDefaults(data)
+  const draft = readDraft(baseline)
+  if (draft && !formsEqual(draft, baseline)) return { baseline, initial: draft, restored: true }
+  return { baseline, initial: baseline, restored: false }
+}
+
+/** 꿈 기록 작성(/journal/new) · 수정(/journal/:id/edit) 화면 */
+export function DreamEditorScreen() {
+  const { id } = useParams()
+  const { dreams } = useStore()
+  const navigate = useNavigate()
+
+  if (id === undefined) return <EditorForm key="new" dream={null} />
+
+  const dream = dreams.find((d) => d.id === id)
+  if (!dream) {
+    return (
+      <Screen title="꿈 수정" back="/journal" noTabBar testId="dream-editor">
+        <div data-testid="journal-not-found">
+          <EmptyState
+            emoji="🌫️"
+            title="기록을 찾을 수 없어요"
+            description="이미 삭제했거나 주소가 잘못된 것 같아요."
+            action={<Button onClick={() => navigate('/journal', { replace: true })}>꿈 일기로 돌아가기</Button>}
+          />
+        </div>
+      </Screen>
+    )
+  }
+  return <EditorForm key={dream.id} dream={dream} />
+}
+
+type ConfirmKind = 'leave' | 'reset'
+
+function EditorForm({ dream }: { dream: DreamEntry | null }) {
+  const isNew = dream === null
+  const dreamId = dream ? dream.id : null
+  const { settings, dreams, sessions, activeSession } = useStore()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const fromDetail = cameFromDetail(location.state)
+
+  const [boot] = useState(() => bootEditor(dream, { sessions, activeSession }))
+  const [form, setForm] = useState<DreamForm>(boot.initial)
+  /** 화면을 연 뒤로 바뀐 내용이 있는지 비교할 기준 */
+  const [reference, setReference] = useState<DreamForm>(boot.initial)
+  const [restored, setRestored] = useState(boot.restored)
+  const [confirm, setConfirm] = useState<ConfirmKind | null>(null)
+  /** 저장을 마치고 화면을 떠나는 중이면 true (두 번 저장 방지) */
+  const savedRef = useRef(false)
+  const contentRef = useRef<HTMLTextAreaElement>(null)
+
+  const stopDraft = useDraftAutosave(isNew, form, boot.baseline)
+
+  const dateId = useId()
+  const titleId = useId()
+  const contentId = useId()
+  const moodLabelId = useId()
+  const techLabelId = useId()
+
+  const today = todayKey()
+  // 이미 저장된 기록의 날짜가 오늘보다 뒤라면(시간대 이동 등) 그 날짜까지는 그대로 둘 수 있게 합니다.
+  const maxDate = boot.baseline.date > today ? boot.baseline.date : today
+
+  const signOptions = useMemo(() => signSuggestions(settings.mySigns, dreams), [settings.mySigns, dreams])
+  const tagOptions = useMemo(() => tagSuggestions(dreams), [dreams])
+
+  const patch = (changes: Partial<DreamForm>): void => {
+    setForm((prev) => ({ ...prev, ...changes }))
+  }
+
+  const dirty = !formsEqual(form, reference)
+  const canSave = form.title.trim() !== '' || form.content.trim() !== ''
+
+  const leave = (): void => {
+    if (dreamId !== null) {
+      if (fromDetail) navigate(-1)
+      else navigate(`/journal/${dreamId}`, { replace: true })
+    } else if (window.history.length > 1) navigate(-1)
+    else navigate('/journal', { replace: true })
+  }
+
+  const handleBack = (): void => {
+    if (savedRef.current) return
+    if (dirty) setConfirm('leave')
+    else leave()
+  }
+
+  const rememberSigns = (signs: readonly string[]): void => {
+    const merged = mergeSigns(settings.mySigns, signs)
+    if (merged) actions.updateSettings({ mySigns: merged })
+  }
+
+  const save = (): void => {
+    if (savedRef.current || !canSave) return
+    const input = toDreamInput(form, effectiveDate(form.date, today, maxDate))
+
+    if (dreamId !== null) {
+      const updated = actions.updateDream(dreamId, input)
+      if (!updated) {
+        toast('저장하지 못했어요. 다시 시도해 주세요')
+        return
+      }
+      savedRef.current = true
+      rememberSigns(updated.dreamSigns)
+      toast('수정했어요')
+      leave()
+      return
+    }
+
+    const saved = actions.addDream(input)
+    if (!saved) {
+      toast('저장하지 못했어요. 제목이나 내용을 적어 주세요')
+      return
+    }
+    savedRef.current = true
+    stopDraft()
+    rememberSigns(saved.dreamSigns)
+    if (saved.lucid) {
+      void hapticSuccess()
+      toast('축하해요! 자각몽을 기록했어요')
+    } else {
+      toast('꿈을 기록했어요')
+    }
+    navigate(`/journal/${saved.id}`, { replace: true })
+  }
+
+  const onConfirm = (): void => {
+    const kind = confirm
+    setConfirm(null)
+    if (kind === 'reset') {
+      clearDraft()
+      setForm(boot.baseline)
+      setReference(boot.baseline)
+      setRestored(false)
+      return
+    }
+    if (kind === 'leave') {
+      stopDraft()
+      leave()
+    }
+  }
+
+  const toggleTechnique = (key: TechniqueKey): void => {
+    setForm((prev) => ({
+      ...prev,
+      techniques: prev.techniques.includes(key)
+        ? prev.techniques.filter((t) => t !== key)
+        : orderTechniques([...prev.techniques, key]),
+    }))
+  }
+
+  return (
+    <Screen
+      title={isNew ? '꿈 기록' : '꿈 수정'}
+      back={handleBack}
+      noTabBar
+      testId="dream-editor"
+      footer={
+        <Button block size="lg" data-testid="editor-save" disabled={!canSave} onClick={save}>
+          저장
+        </Button>
+      }
+    >
+      <div className="stack-lg journal-editor">
+        {restored ? (
+          <Card tight variant="highlight" testId="editor-draft-notice">
+            <div className="row-between">
+              <span className="small grow">쓰다 만 기록을 불러왔어요.</span>
+              <Button variant="secondary" data-testid="editor-draft-reset" onClick={() => setConfirm('reset')}>
+                새로 쓰기
+              </Button>
+            </div>
+          </Card>
+        ) : null}
+
+        <Field label="날짜" htmlFor={dateId} hint="꿈을 꾸고 일어난 날이에요.">
+          <input
+            id={dateId}
+            type="date"
+            className="input"
+            data-testid="editor-date"
+            value={form.date}
+            max={maxDate}
+            onChange={(e) => patch({ date: e.target.value === '' ? todayKey() : e.target.value })}
+            onBlur={() =>
+              setForm((prev) => {
+                const date = effectiveDate(prev.date, todayKey(), maxDate)
+                return date === prev.date ? prev : { ...prev, date }
+              })
+            }
+          />
+        </Field>
+
+        <Field label="제목" htmlFor={titleId}>
+          <input
+            id={titleId}
+            type="text"
+            className="input"
+            data-testid="editor-title"
+            value={form.title}
+            maxLength={TITLE_MAX}
+            placeholder="한 줄 제목 (선택)"
+            autoComplete="off"
+            enterKeyHint="next"
+            onChange={(e) => patch({ title: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                contentRef.current?.focus()
+              }
+            }}
+          />
+        </Field>
+
+        <Field label="내용" htmlFor={contentId}>
+          <textarea
+            id={contentId}
+            ref={contentRef}
+            className="textarea journal-content"
+            data-testid="editor-content"
+            value={form.content}
+            maxLength={CONTENT_MAX}
+            placeholder="기억나는 것부터 적어 보세요. 장소, 사람, 감정, 이상했던 점…"
+            autoFocus={isNew}
+            onChange={(e) => patch({ content: e.target.value })}
+          />
+        </Field>
+
+        <Card tight variant={form.lucid ? 'gold' : 'default'}>
+          <ToggleRow
+            title="자각몽이었어요"
+            description="꿈속에서 꿈이라는 걸 알아차렸어요"
+            checked={form.lucid}
+            onChange={(lucid) => patch({ lucid })}
+            testId="editor-lucid"
+          />
+        </Card>
+
+        <div className="field journal-tap">
+          <span className="field-label">선명도</span>
+          <Stars value={form.vividness} onChange={(vividness) => patch({ vividness })} />
+        </div>
+
+        <div className="field journal-tap">
+          <span className="field-label" id={moodLabelId}>
+            기분
+          </span>
+          <div className="row-wrap" role="group" aria-labelledby={moodLabelId} data-testid="editor-moods">
+            {MOODS.map((mood) => (
+              <Chip key={mood} selected={form.mood === mood} onClick={() => patch({ mood })}>
+                <span aria-hidden="true">{MOOD_EMOJI[mood]}</span>
+                {MOOD_LABEL[mood]}
+              </Chip>
+            ))}
+          </div>
+        </div>
+
+        <div className="field journal-tap" data-testid="editor-signs">
+          <span className="field-label">꿈 신호</span>
+          <TagInput
+            label="꿈 신호"
+            value={form.dreamSigns}
+            onChange={(dreamSigns) => patch({ dreamSigns })}
+            suggestions={signOptions}
+            placeholder="예: 하늘을 날아요"
+            max={SIGNS_MAX}
+          />
+          <span className="hint">
+            {form.dreamSigns.length >= SIGNS_MAX
+              ? `꿈 신호는 ${SIGNS_MAX}개까지 넣을 수 있어요.`
+              : '꿈 신호는 내 꿈에 자주 되풀이되는 이상한 점이에요. 알아 두면 꿈을 알아차리기 쉬워져요.'}
+          </span>
+        </div>
+
+        <div className="field journal-tap" data-testid="editor-tags">
+          <span className="field-label">태그</span>
+          <TagInput
+            label="태그"
+            value={form.tags}
+            onChange={(tags) => patch({ tags: normalizeTags(tags) })}
+            suggestions={tagOptions}
+            placeholder="예: 학교, 바다"
+            max={TAGS_MAX}
+          />
+          {form.tags.length >= TAGS_MAX ? <span className="hint">태그는 {TAGS_MAX}개까지 넣을 수 있어요.</span> : null}
+        </div>
+
+        <div className="field journal-tap">
+          <span className="field-label" id={techLabelId}>
+            사용한 기법
+          </span>
+          <div className="row-wrap" role="group" aria-labelledby={techLabelId} data-testid="editor-techniques">
+            {TECHNIQUE_KEYS.map((key) => (
+              <Chip key={key} selected={form.techniques.includes(key)} onClick={() => toggleTechnique(key)}>
+                {TECHNIQUE_LABEL[key]}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirm !== null}
+        title="작성 중인 내용을 버릴까요?"
+        message={
+          confirm === 'reset'
+            ? '불러온 내용을 지우고 처음부터 다시 써요.'
+            : isNew
+              ? '지금까지 적은 내용이 사라져요.'
+              : '고친 내용이 저장되지 않아요.'
+        }
+        confirmLabel="버리기"
+        danger
+        onConfirm={onConfirm}
+        onCancel={() => setConfirm(null)}
+      />
+    </Screen>
+  )
+}

@@ -1,0 +1,118 @@
+/* 수면 기능 전용 스타일. 모든 클래스는 sleep- 로 시작합니다. */
+
+/* 수면 모드 화면: 눈이 부시지 않게 전체를 어둡게 */
+.sleep-dim {
+  opacity: 0.55;
+}
+
+.sleep-dim .btn-secondary {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.sleep-dim .btn-ghost {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.sleep-active-moon {
+  width: 34px;
+  height: 34px;
+  color: var(--text-3);
+}
+
+.sleep-active-actions {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  width: 100%;
+  max-width: 380px;
+  margin: 0 auto;
+}
+
+/* 알람 시간표 */
+.sleep-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.sleep-timeline li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 30px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.sleep-timeline li svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
+}
+
+.sleep-timeline li.sleep-timeline-past {
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.sleep-timeline li.sleep-timeline-past svg {
+  color: var(--text-3);
+}
+
+.sleep-plan-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.sleep-info-value {
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* WBTB 깨어 있는 시간 */
+.sleep-ring-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  text-align: center;
+}
+
+.sleep-ring-time {
+  font-size: 2.6rem;
+  font-weight: 200;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 아침 정리 */
+.sleep-morning-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  text-align: center;
+  padding-top: var(--sp-4);
+}
+
+.sleep-morning-emoji {
+  font-size: 2.8rem;
+  line-height: 1;
+}
+
+.sleep-morning-duration {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}

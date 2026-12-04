@@ -1,0 +1,235 @@
+/* 더보기 탭 전용 스타일. 모든 클래스는 more- 접두사를 씁니다. */
+
+/* 테스트용 래퍼: 레이아웃에 영향을 주지 않습니다 */
+.more-contents {
+  display: contents;
+}
+
+.more-danger-text {
+  color: var(--danger);
+}
+
+.more-link-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--sp-2);
+}
+
+/* 짧은 숫자 값(예: 120번)이 긴 이름에 밀려 글자 중간에서 줄바꿈되지 않게 합니다 */
+.more-nowrap {
+  flex: none;
+  white-space: nowrap;
+}
+
+/*
+ * 통계 요약: 기본은 세 칸. 좁은 화면이나 큰 글씨에서는 칸 수를 줄여 숫자가 중간에 끊기지 않게 합니다.
+ * (app.css 가 뒤에 로드되므로 .grid-3 보다 우선하도록 두 클래스를 함께 씁니다)
+ */
+.grid-3.more-stat-grid {
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(6rem, calc((100% - 2 * var(--sp-3)) / 3 - 1px))), 1fr)
+  );
+}
+
+.more-stat-grid .stat-value {
+  white-space: nowrap;
+}
+
+/* 시작/종료 시각: 두 칸이 들어가지 않는 좁은 화면이나 큰 글씨에서는 한 줄씩 쌓습니다 */
+.more-time-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: var(--sp-3);
+}
+
+.more-time-grid input[type='time'].input {
+  width: 100%;
+  min-width: 0;
+}
+
+/* ------------------------------ 주간 막대 차트 ------------------------------ */
+
+.more-chart {
+  /* 차트 전용 단계: 어두운 표면에서 색각 이상 구분(ΔE)과 명도 범위를 검증한 조합 */
+  --more-chart-total: var(--primary-strong);
+  --more-chart-lucid: #bc9737;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.more-chart-plot {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--more-chart-cols, 8), minmax(0, 1fr));
+  align-items: end;
+  height: 124px;
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.more-chart-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+}
+
+.more-chart-value {
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.more-chart-bar {
+  flex: none;
+  width: 20px;
+  max-width: 70%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  border-radius: 4px 4px 0 0;
+  overflow: hidden;
+}
+
+.more-chart-seg {
+  flex: none;
+  background: var(--more-chart-total);
+}
+
+.more-chart-seg.more-chart-seg-lucid {
+  background: var(--more-chart-lucid);
+}
+
+.more-chart-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 var(--sp-3);
+  text-align: center;
+  font-size: 0.86rem;
+  color: var(--text-3);
+}
+
+.more-chart-labels {
+  display: grid;
+  grid-template-columns: repeat(var(--more-chart-cols, 8), minmax(0, 1fr));
+}
+
+.more-chart-label {
+  /* 칸보다 긴 날짜는 양옆 빈 칸으로 고르게 넘칩니다 (한 주 건너 하나씩만 적음) */
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  font-size: 0.68rem;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.more-chart-label.more-chart-label-now {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.more-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  font-size: 0.76rem;
+  color: var(--text-2);
+}
+
+.more-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.more-chart-swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--more-chart-total);
+}
+
+.more-chart-swatch.more-chart-swatch-lucid {
+  background: var(--more-chart-lucid);
+}
+
+/* ------------------------------ 자주 묻는 질문 ------------------------------ */
+
+.more-faq {
+  border-bottom: 1px solid var(--border);
+}
+
+.more-faq:last-child {
+  border-bottom: 0;
+}
+
+.more-faq > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  min-height: 56px;
+  padding: var(--sp-3) var(--sp-4);
+  font-size: 0.98rem;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+
+.more-faq > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-faq > summary::after {
+  content: '+';
+  flex: none;
+  width: 20px;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--text-3);
+}
+
+.more-faq[open] > summary::after {
+  content: '−';
+}
+
+.more-faq-body {
+  padding: 0 var(--sp-4) var(--sp-4);
+  font-size: 0.92rem;
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+
+/* ------------------------------ 참고 문헌 ------------------------------ */
+
+.more-citations {
+  margin: 0;
+  padding-left: 1.2em;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: 0.86rem;
+  color: var(--text-2);
+}
+
+.more-citations a {
+  /* 링크 터치 영역 확보 */
+  display: inline-block;
+  padding: 6px 0;
+  margin: -6px 0;
+}

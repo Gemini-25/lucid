@@ -1,0 +1,262 @@
+/* 훈련 화면 전용 스타일. 모든 클래스는 practice- 로 시작합니다. */
+
+/* 단계 표시 점 */
+.practice-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.practice-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  transition: background 0.2s;
+}
+
+.practice-dots span.practice-dot-done {
+  background: rgba(157, 140, 255, 0.5);
+}
+
+.practice-dots span.practice-dot-on {
+  width: 22px;
+  border-radius: var(--r-full);
+  background: var(--primary);
+}
+
+/* 훈련 카드 아이콘 */
+.practice-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.practice-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.practice-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+}
+
+.practice-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--sp-2);
+}
+
+.practice-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px var(--sp-3);
+  font-size: 0.78rem;
+  color: var(--text-3);
+}
+
+/* 큰 물음/안내 영역 */
+.practice-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-5) 0 var(--sp-2);
+  text-align: center;
+}
+
+.practice-hero-mark {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.practice-hero-mark svg {
+  width: 38px;
+  height: 38px;
+}
+
+.practice-hero-mark.practice-gold {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.practice-hero-mark.practice-success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+/* 가운데 정렬된 영역 안에서 가로를 꽉 채우는 블록 */
+.practice-wide {
+  align-self: stretch;
+  text-align: left;
+}
+
+/* 다짐 문구 (크게) */
+.practice-quote-lg {
+  font-size: 1.3rem;
+  padding: var(--sp-5) var(--sp-4);
+}
+
+/* "되뇌었어요" 큰 버튼 */
+.practice-rep {
+  align-self: center;
+  width: 168px;
+  height: 168px;
+  border-radius: 50%;
+  border: 2px solid rgba(246, 211, 122, 0.5);
+  background: radial-gradient(circle at 50% 35%, rgba(246, 211, 122, 0.3), rgba(246, 211, 122, 0.08));
+  color: var(--gold);
+  font-size: 1.12rem;
+  font-weight: 800;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  touch-action: manipulation;
+  transition: transform 0.08s;
+}
+
+.practice-rep:active {
+  transform: scale(0.95);
+  background: radial-gradient(circle at 50% 35%, rgba(246, 211, 122, 0.45), rgba(246, 211, 122, 0.14));
+}
+
+.practice-rep-count {
+  font-size: 2.2rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 글자 링크 버튼 */
+.practice-link {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* 잠깐 잠겨 있는 버튼은 깜빡이지 않게 그대로 보여 줍니다 */
+.btn.practice-hold:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+/* 푸터에 버튼 두 개를 나란히 */
+.practice-footer-row {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.practice-footer-row > .btn {
+  flex: 1;
+  padding: 0 var(--sp-3);
+}
+
+.practice-footer-row > .btn.practice-footer-main {
+  flex: 2;
+}
+
+/* SSILD 진행 화면 */
+.practice-sense {
+  font-size: 2.8rem;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.practice-run-hint {
+  min-height: 3.2em;
+  max-width: 22em;
+}
+
+/* 소리 신호 훈련: 안내 문장 */
+.practice-guide-line {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.5;
+  min-height: 6em;
+  max-width: 18em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.practice-cue-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 14px;
+  border-radius: var(--r-full);
+  background: var(--gold-soft);
+  color: var(--gold);
+  font-size: 0.84rem;
+  font-weight: 700;
+  transition: opacity 0.4s;
+}
+
+.practice-cue-flag svg {
+  width: 16px;
+  height: 16px;
+}
+
+.practice-cue-flag.practice-quiet {
+  opacity: 0;
+}
+
+/* 신호만 울리는 구간: 화면을 아주 어둡게 */
+.screen.practice-dim {
+  background: #000;
+}
+
+.screen.practice-dim .screen-footer {
+  background: #000;
+}
+
+.practice-dim-text {
+  max-width: 20em;
+  color: var(--text-3);
+  opacity: 0.75;
+}
+
+.practice-dim .btn-ghost {
+  color: var(--text-3);
+}
+
+/* 훈련 화면 안의 선택 버튼은 손가락으로 누르기 쉽게 44px 이상으로 */
+.practice-touch .segmented button,
+.practice-touch button.chip {
+  min-height: 44px;
+}
+
+.practice-nowrap {
+  flex: none;
+  white-space: nowrap;
+}

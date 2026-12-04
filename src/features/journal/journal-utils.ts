@@ -1,0 +1,285 @@
+/** 꿈 일기 화면에서 쓰는 순수 함수 모음 (목록 표시, 검색, 추천, 폼 비교). */
+import { DREAM_SIGN_CATEGORIES } from '../../content/techniques'
+import { isDateKey, todayKey } from '../../lib/dates'
+import { countByLabel } from '../../lib/stats'
+import {
+  MOODS,
+  TECHNIQUE_KEYS,
+  type AppData,
+  type DreamEntry,
+  type DreamInput,
+  type Mood,
+  type SleepSession,
+  type TechniqueKey,
+} from '../../lib/types'
+
+/** 편집 화면의 폼 값. 저장 입력값(DreamInput)과 같은 모양입니다. */
+export type DreamForm = DreamInput
+
+/** 저장소(sanitizeDream)의 제한과 같은 값 */
+export const TITLE_MAX = 80
+export const CONTENT_MAX = 20000
+export const TAG_MAX_LEN = 20
+export const SIGN_MAX_LEN = 30
+export const TAGS_MAX = 20
+export const SIGNS_MAX = 20
+export const MY_SIGNS_MAX = 30
+
+export const UNTITLED = '제목 없는 꿈'
+
+const HOUR_MS = 3_600_000
+const CARD_TITLE_MAX = 40
+const SNIPPET_MAX = 160
+/** 미리보기를 만들 때 살펴볼 본문 길이 (긴 글 전체를 매번 다듬지 않도록) */
+const SNIPPET_SCAN = 800
+
+/* ------------------------------ 목록 표시 ------------------------------ */
+
+/** 글자(코드 포인트) 기준으로 자르고 말줄임표를 붙입니다. */
+export function truncate(text: string, max: number): string {
+  if (text.length <= max) return text
+  const chars = Array.from(text)
+  if (chars.length <= max) return text
+  return `${chars.slice(0, max).join('').trimEnd()}…`
+}
+
+function firstLine(content: string): string {
+  for (const line of content.split('\n')) {
+    const t = line.trim()
+    if (t) return t
+  }
+  return ''
+}
+
+function flatten(text: string): string {
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+/** 카드 제목: 제목이 없으면 내용의 첫 줄을 씁니다. */
+export function cardTitle(dream: Pick<DreamEntry, 'title' | 'content'>): string {
+  const title = dream.title.trim()
+  if (title) return title
+  const line = firstLine(dream.content)
+  return line ? truncate(line, CARD_TITLE_MAX) : UNTITLED
+}
+
+/** 카드에 보여 줄 내용 미리보기 (CSS 로 두 줄까지만 표시) */
+export function cardSnippet(dream: Pick<DreamEntry, 'title' | 'content'>): string {
+  const content = dream.content
+  if (dream.title.trim()) return truncate(flatten(content.slice(0, SNIPPET_SCAN)), SNIPPET_MAX)
+  const line = firstLine(content)
+  if (!line) return ''
+  // 첫 줄이 길어서 제목에서 잘렸다면 내용을 처음부터 보여 줍니다.
+  if (Array.from(line).length > CARD_TITLE_MAX) {
+    return truncate(flatten(content.slice(0, SNIPPET_SCAN)), SNIPPET_MAX)
+  }
+  // 첫 줄은 제목 자리에 썼으니 나머지만 보여 줍니다.
+  const start = content.indexOf(line)
+  const rest = start >= 0 ? content.slice(start + line.length, start + line.length + SNIPPET_SCAN) : ''
+  return truncate(flatten(rest), SNIPPET_MAX)
+}
+
+/* ------------------------------ 검색 ------------------------------ */
+
+function normalizeText(text: string): string {
+  return text.normalize('NFC').toLowerCase()
+}
+
+/** 검색어를 공백으로 나눈 낱말 목록 (소문자, 앞의 # 제거) */
+export function searchTerms(query: string): string[] {
+  return normalizeText(query)
+    .split(/\s+/)
+    .map((t) => t.replace(/^#+/, ''))
+    .filter(Boolean)
+}
+
+/** 제목·내용·태그·꿈 신호에 모든 낱말이 들어 있으면 true */
+export function matchesTerms(dream: DreamEntry, terms: readonly string[]): boolean {
+  if (terms.length === 0) return true
+  const haystack = normalizeText([dream.title, dream.content, ...dream.tags, ...dream.dreamSigns].join('\n'))
+  return terms.every((t) => haystack.includes(t))
+}
+
+/* ------------------------------ 추천 목록 ------------------------------ */
+
+/** 문자열만 남기고, 공백 제거 · 길이 제한 · 중복 제거 */
+export function cleanLabels(items: readonly unknown[], maxLen: number, maxItems = Infinity): string[] {
+  const out: string[] = []
+  for (const item of items) {
+    if (out.length >= maxItems) break
+    if (typeof item !== 'string') continue
+    const s = item.trim().slice(0, maxLen).trim()
+    if (s && !out.includes(s)) out.push(s)
+  }
+  return out
+}
+
+/** 안내 콘텐츠의 꿈 신호 예시를 분류별로 번갈아 가며 모읍니다. */
+function exampleSigns(): string[] {
+  const lists: string[][] = []
+  for (const category of Array.isArray(DREAM_SIGN_CATEGORIES) ? DREAM_SIGN_CATEGORIES : []) {
+    const examples: unknown = category?.examples
+    if (!Array.isArray(examples)) continue
+    // 너무 긴 예시는 잘린 채로 추천하지 않도록 건너뜁니다.
+    lists.push(
+      examples.filter((e): e is string => typeof e === 'string' && e.trim().length > 0 && e.trim().length <= SIGN_MAX_LEN),
+    )
+  }
+  const longest = lists.reduce((max, list) => Math.max(max, list.length), 0)
+  const out: string[] = []
+  for (let i = 0; i < longest; i++) {
+    for (const list of lists) {
+      const value = list[i]
+      if (value !== undefined) out.push(value)
+    }
+  }
+  return out
+}
+
+/** 꿈 신호 추천: 내 꿈 신호 → 이전 기록에서 자주 쓴 신호 → 안내 예시 */
+export function signSuggestions(mySigns: readonly string[], dreams: readonly DreamEntry[]): string[] {
+  const frequent = countByLabel(
+    dreams.map((d) => d.dreamSigns),
+    12,
+  ).map((c) => c.label)
+  return cleanLabels([...mySigns, ...frequent, ...exampleSigns()], SIGN_MAX_LEN)
+}
+
+/** 태그 추천: 이전 기록에서 자주 쓴 태그 */
+export function tagSuggestions(dreams: readonly DreamEntry[]): string[] {
+  const frequent = countByLabel(
+    dreams.map((d) => d.tags),
+    12,
+  ).map((c) => c.label)
+  return cleanLabels(frequent, TAG_MAX_LEN)
+}
+
+/** 태그 입력값 정리: 쉼표로 나누고, 앞의 # 제거, 저장 길이에 맞춤, 중복 제거 */
+export function normalizeTags(tags: readonly string[]): string[] {
+  return cleanLabels(
+    tags.flatMap((t) => t.split(',')).map((t) => t.trim().replace(/^#+/, '')),
+    TAG_MAX_LEN,
+    TAGS_MAX,
+  )
+}
+
+/* ------------------------------ 폼 ------------------------------ */
+
+export function orderTechniques(list: readonly unknown[]): TechniqueKey[] {
+  return TECHNIQUE_KEYS.filter((k) => list.includes(k))
+}
+
+export function isMood(v: unknown): v is Mood {
+  return typeof v === 'string' && (MOODS as readonly string[]).includes(v)
+}
+
+/**
+ * 새 기록의 기본 기법: 가장 최근에 끝난 수면 세션이 18시간 이내면 그 세션의 기법,
+ * 아니면 진행 중인 세션의 기법, 둘 다 없으면 빈 목록.
+ */
+export function defaultTechniques(
+  data: Pick<AppData, 'sessions' | 'activeSession'>,
+  now: number = Date.now(),
+): TechniqueKey[] {
+  let latest: SleepSession | null = null
+  let latestEnd = -Infinity
+  for (const session of data.sessions) {
+    if (session.endedAt === null) continue
+    if (session.endedAt > latestEnd) {
+      latest = session
+      latestEnd = session.endedAt
+    }
+  }
+  if (latest && now - latestEnd <= 18 * HOUR_MS) return orderTechniques(latest.techniques)
+  if (data.activeSession) return orderTechniques(data.activeSession.techniques)
+  return []
+}
+
+/** 새 기록의 기본값 */
+export function newDreamDefaults(data: Pick<AppData, 'sessions' | 'activeSession'>, now: number = Date.now()): DreamForm {
+  return {
+    date: todayKey(),
+    title: '',
+    content: '',
+    lucid: false,
+    vividness: 3,
+    mood: 'neutral',
+    tags: [],
+    dreamSigns: [],
+    techniques: defaultTechniques(data, now),
+  }
+}
+
+export function formFromDream(dream: DreamEntry): DreamForm {
+  return {
+    date: dream.date,
+    title: dream.title,
+    content: dream.content,
+    lucid: dream.lucid,
+    vividness: dream.vividness,
+    mood: dream.mood,
+    tags: [...dream.tags],
+    dreamSigns: [...dream.dreamSigns],
+    techniques: orderTechniques(dream.techniques),
+  }
+}
+
+function sameList(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i])
+}
+
+export function formsEqual(a: DreamForm, b: DreamForm): boolean {
+  return (
+    a.date === b.date &&
+    a.title === b.title &&
+    a.content === b.content &&
+    a.lucid === b.lucid &&
+    a.vividness === b.vividness &&
+    a.mood === b.mood &&
+    sameList(a.tags, b.tags) &&
+    sameList(a.dreamSigns, b.dreamSigns) &&
+    sameList(a.techniques, b.techniques)
+  )
+}
+
+/**
+ * 유효한 날짜 키이고 max(기본: 오늘) 이전이면 그대로, 아니면 오늘.
+ * 날짜 입력을 지웠거나 입력 도중의 값이 들어와도 항상 올바른 날짜 키를 돌려줍니다.
+ */
+export function effectiveDate(raw: unknown, today: string = todayKey(), max: string = today): string {
+  return isDateKey(raw) && raw <= max ? raw : today
+}
+
+/** 폼 → 저장 입력값 (date 는 이미 확인된 날짜 키) */
+export function toDreamInput(form: DreamForm, date: string): DreamInput {
+  return {
+    date,
+    title: form.title.trim().slice(0, TITLE_MAX),
+    content: form.content.slice(0, CONTENT_MAX),
+    lucid: form.lucid,
+    vividness: Math.min(5, Math.max(1, Math.round(form.vividness))),
+    mood: isMood(form.mood) ? form.mood : 'neutral',
+    tags: normalizeTags(form.tags),
+    dreamSigns: cleanLabels(form.dreamSigns, SIGN_MAX_LEN, SIGNS_MAX),
+    techniques: orderTechniques(form.techniques),
+  }
+}
+
+/**
+ * 내 꿈 신호 목록에 새 신호를 합칩니다 (중복 없이, 최대 30개 — 넘치면 오래된 것부터 뺍니다).
+ * 추가할 것이 없으면 null.
+ */
+export function mergeSigns(current: readonly string[], added: readonly string[]): string[] | null {
+  const fresh = cleanLabels(added, SIGN_MAX_LEN).filter((s) => !current.includes(s))
+  if (fresh.length === 0) return null
+  return [...current, ...fresh].slice(-MY_SIGNS_MAX)
+}
+
+/* ------------------------------ 화면 이동 ------------------------------ */
+
+/** 상세 화면에서 수정 화면으로 넘어갈 때 넘기는 라우터 state (저장 후 '뒤로'로 돌아가기 위함) */
+export const FROM_DETAIL_STATE = { fromDetail: true } as const
+
+export function cameFromDetail(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as { fromDetail?: unknown }).fromDetail === true
+}

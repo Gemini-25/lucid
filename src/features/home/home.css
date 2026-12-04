@@ -1,0 +1,69 @@
+/* 홈 화면 전용 스타일 (모든 클래스는 home- 로 시작합니다) */
+
+.home-greeting {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 통계 칸: 라벨 줄 수가 달라도 세 칸의 높이를 맞춥니다 */
+.home-stat {
+  display: grid;
+  min-width: 0;
+}
+
+.home-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.home-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-card-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--gold);
+}
+
+.home-ok-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.home-ok-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.home-routine .list-icon.home-done {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.home-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.home-tip-icon {
+  flex: none;
+  display: grid;
+  color: var(--gold);
+}
