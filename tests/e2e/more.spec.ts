@@ -102,3 +102,19 @@ test('통계와 가이드가 데이터와 함께 열린다', async ({ page }) =>
   await expect(page.getByTestId('guide-detail').locator('ol.steps')).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+test("설정: 내 꿈 신호를 적다가 '추가' 없이 아래 스위치를 눌러도 신호가 저장되고 스위치도 바뀐다", async ({ page }) => {
+  const errors = collectErrors(page)
+  await seed(page)
+  await page.goto('/#/more/settings')
+  const toggle = page.getByTestId('settings-haptics-toggle')
+  const before = await toggle.getAttribute('aria-checked')
+  await page.getByTestId('settings-signs').getByRole('textbox').fill('옛날 학교')
+  await toggle.tap()
+  await expect(page.getByTestId('settings-signs').getByRole('button', { name: '옛날 학교 삭제' })).toBeVisible()
+  await expect(toggle).toHaveAttribute('aria-checked', before === 'true' ? 'false' : 'true')
+  await expect
+    .poll(async () => (await readStored<{ mySigns?: string[] }>(page, 'lucid.settings.v1'))?.mySigns)
+    .toEqual(['옛날 학교'])
+  expect(errors).toEqual([])
+})

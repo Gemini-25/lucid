@@ -167,3 +167,60 @@ test("꿈 일기: 꿈 신호와 태그를 적고 '추가' 를 누르지 않은 �
     .toMatchObject({ tags: ['학교'], dreamSigns: ['숫자가 바뀜'] })
   expect(errors).toEqual([])
 })
+
+test('꿈 일기: 목록 밖에서 연 꿈이나 새로 쓴 꿈에서 돌아오면 목록은 처음 상태로 열린다', async ({ page }) => {
+  const errors = collectErrors(page)
+  await seed(page, { dreams: seedDreams(40) })
+  await page.goto('/#/journal')
+  await expect(page.getByTestId('dream-card')).toHaveCount(40)
+  const body = page.locator('[data-testid="journal-screen"] .screen-body')
+
+  // 목록을 내려 보고 검색까지 해 둔 채 홈으로 나갑니다.
+  await page.getByTestId('dream-card').nth(30).scrollIntoViewIfNeeded()
+  expect(await body.evaluate((el) => el.scrollTop)).toBeGreaterThan(500)
+  await page.getByTestId('journal-search').fill('바다')
+  await expect(page.getByTestId('dream-card')).toHaveCount(4)
+  await page.getByRole('link', { name: '홈' }).click()
+
+  // 홈의 최근 꿈을 열었다가 뒤로: 예전 검색어가 다시 걸려 있으면 안 됩니다.
+  await page.getByTestId('home-recent-dream').first().click()
+  await expect(page.getByTestId('dream-detail')).toBeVisible()
+  await page.getByRole('button', { name: '뒤로' }).click()
+  await expect(page.getByTestId('journal-screen')).toBeVisible()
+  await expect(page.getByTestId('journal-search')).toHaveValue('')
+  await expect(page.getByTestId('dream-card')).toHaveCount(40)
+
+  // 다시 내려 본 뒤 홈에서 새 꿈을 기록하고 돌아오면: 맨 위에 방금 쓴 꿈이 보여야 합니다.
+  await page.getByTestId('dream-card').nth(30).scrollIntoViewIfNeeded()
+  await page.getByRole('link', { name: '홈' }).click()
+  await page.getByTestId('home-add-dream').first().click()
+  await page.getByTestId('editor-content').fill('방금 꾼 꿈')
+  await page.getByTestId('editor-save').click()
+  await expect(page.getByTestId('dream-detail')).toContainText('방금 꾼 꿈')
+  await page.getByRole('button', { name: '뒤로' }).click()
+  await expect(page.getByTestId('journal-screen')).toBeVisible()
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(0)
+  await expect(page.getByTestId('dream-card').first()).toContainText('방금 꾼 꿈')
+  await expect(page.getByTestId('dream-card').first()).toBeInViewport()
+  expect(errors).toEqual([])
+})
+
+test('꿈 일기: 태그를 적다가 아래의 다른 버튼을 눌러도 그 버튼이 눌리고 태그도 들어간다', async ({ page }) => {
+  const errors = collectErrors(page)
+  await seed(page)
+  await page.goto('/#/journal/new')
+  await page.getByTestId('editor-content').fill('긴 복도를 걸었다.')
+  // 첫 태그가 들어가면 칩 한 줄이 새로 생겨 아래가 밀립니다. 그래도 누르던 버튼은 눌려야 해요.
+  await page.getByTestId('editor-tags').getByRole('textbox').fill('학교')
+  const mild = page.getByTestId('editor-techniques').getByRole('button', { name: 'MILD' })
+  await mild.tap()
+  await expect(page.getByTestId('editor-tags').getByRole('button', { name: '학교 삭제' })).toBeVisible()
+  await expect(mild).toHaveAttribute('aria-pressed', 'true')
+
+  // 꿈 신호를 적다가 바로 아래 태그 칩을 지울 때도 마찬가지
+  await page.getByTestId('editor-signs').getByRole('textbox').fill('숫자가 바뀜')
+  await page.getByTestId('editor-tags').getByRole('button', { name: '학교 삭제' }).tap()
+  await expect(page.getByTestId('editor-signs').getByRole('button', { name: '숫자가 바뀜 삭제' })).toBeVisible()
+  await expect(page.getByTestId('editor-tags').getByRole('button', { name: '학교 삭제' })).toHaveCount(0)
+  expect(errors).toEqual([])
+})

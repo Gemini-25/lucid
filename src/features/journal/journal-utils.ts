@@ -307,9 +307,17 @@ export function shouldReturnAfterSave(state: unknown): boolean {
   )
 }
 
+/** 목록에서 꿈을 눌러 상세로 들어갈 때 넘기는 라우터 state */
+export const FROM_LIST_STATE = { fromList: true } as const
+
+export function cameFromList(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as { fromList?: unknown }).fromList === true
+}
+
 /**
- * 꿈 상세에서 목록으로 돌아갈 때 쓰는 이동 옵션.
- * 목록이 보던 검색어·필터·스크롤 위치를 되살리게 합니다. (탭을 눌러 새로 들어올 때는 처음 상태)
+ * 목록에서 열어 본 꿈의 상세에서 목록으로 돌아갈 때 쓰는 이동 옵션.
+ * 목록이 보던 검색어·필터·스크롤 위치를 되살리게 합니다.
+ * (홈·아침 화면 등 다른 곳에서 들어온 상세라면 쓰지 않아요. 그때 목록은 처음 상태로 엽니다)
  */
 export const BACK_TO_LIST = { replace: true, state: { restoreList: true } } as const
 

@@ -156,6 +156,20 @@ describe('TagInput', () => {
     expect(input()).toBeDisabled()
   })
 
+  it('가득 차서 입력 칸에 남은 글은, 하나를 지워 자리가 나면 그 자리에 들어간다', () => {
+    render(<TagHarness initial={['하나']} max={2} suggestions={['추천']} />)
+    fireEvent.change(input(), { target: { value: '쓰던 글' } })
+    // 추천 칩이 마지막 자리를 채우면 입력 칸이 잠기고, 쓰던 글은 그대로 남아요
+    fireEvent.click(screen.getByRole('button', { name: '+ 추천' }))
+    expect(tags()).toBe('하나|추천')
+    expect(input()).toBeDisabled()
+    expect(input().value).toBe('쓰던 글')
+
+    fireEvent.click(screen.getByRole('button', { name: '추천 삭제' }))
+    expect(tags()).toBe('하나|쓰던 글')
+    expect(input().value).toBe('')
+  })
+
   it('이미 있는 태그를 다시 적으면 중복 없이 입력 칸만 비운다', () => {
     render(<TagHarness initial={['학교']} />)
     fireEvent.change(input(), { target: { value: '학교' } })

@@ -18,6 +18,7 @@ import {
   sanitizeSettings,
 } from './sanitize'
 import { MINUTE, buildSleepSchedule } from './schedule'
+import { clearViewMemory } from './viewMemory'
 import type {
   AppData,
   DreamEntry,
@@ -242,6 +243,8 @@ export const actions = {
 
   /** 백업 가져오기: 전체 데이터를 교체 */
   replaceAll(data: unknown): void {
+    // 예전 데이터를 보던 화면 상태(검색어 등)가 새 데이터에 다시 적용되지 않게 합니다.
+    clearViewMemory()
     commit(sanitizeData(data), ALL_SLICES)
   },
 
@@ -254,6 +257,7 @@ export const actions = {
     } catch {
       // 저장소를 쓸 수 없는 환경이면 건너뜁니다.
     }
+    clearViewMemory()
     commit(defaultData(), ALL_SLICES)
   },
 }

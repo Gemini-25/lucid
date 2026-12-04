@@ -3,10 +3,18 @@ import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { IconPlus } from '../../components/icons'
 import { Badge, Button, Card, Chip, EmptyState, Screen, Segmented, Stars } from '../../components/ui'
 import { formatRelativeDate } from '../../lib/dates'
-import { useStore } from '../../lib/store'
+import { getState, useStore } from '../../lib/store'
 import { recallView, rememberView } from '../../lib/viewMemory'
 import { MOOD_EMOJI, MOOD_LABEL, type DreamEntry } from '../../lib/types'
-import { cardSnippet, cardTitle, dreamPath, matchesTerms, searchTerms, shouldRestoreList } from './journal-utils'
+import {
+  FROM_LIST_STATE,
+  cardSnippet,
+  cardTitle,
+  dreamPath,
+  matchesTerms,
+  searchTerms,
+  shouldRestoreList,
+} from './journal-utils'
 import './journal.css'
 
 export { DreamDetailScreen } from './DreamDetailScreen'
@@ -67,12 +75,13 @@ export function JournalScreen() {
   const navigate = useNavigate()
   const location = useLocation()
   const navigationType = useNavigationType()
-  // 탭을 눌러 새로 들어오면 처음 상태로, 꿈을 열어 보거나 쓰다가 돌아오면 보던 그대로 보여 줍니다.
-  //  - 상세 화면의 '뒤로'·삭제: 목록으로 바꿔 넣으면서 restoreList 표시를 남깁니다.
+  // 탭을 눌러 새로 들어오면 처음 상태로, 목록에서 꿈을 열어 보거나 쓰다가 돌아오면 보던 그대로 보여 줍니다.
+  //  - 목록에서 연 상세의 '뒤로'·삭제: 목록으로 바꿔 넣으면서 restoreList 표시를 남깁니다.
   //  - 새 기록을 쓰다 닫은 경우: 기록(history)을 한 칸 되돌려 같은 항목으로 돌아옵니다.
+  //  (새 꿈을 저장했거나 홈·아침 화면에서 들어온 경우에는 맨 위부터 보여 줘야 새 기록이 보입니다)
   const [restored] = useState<ListMemory | null>(() => {
     const saved = recallView<ListMemory>(LIST_MEMORY)
-    if (saved === undefined) return null
+    if (saved === undefined || getState().dreams.length === 0) return null
     const cameBack = shouldRestoreList(location.state) || (navigationType === 'POP' && saved.key === location.key)
     return cameBack ? saved : null
   })
@@ -92,13 +101,20 @@ export function JournalScreen() {
     return () => body.removeEventListener('scroll', onScroll)
   }, [])
 
+  const hasDreams = dreams.length > 0
   useEffect(() => {
     const key = location.key
     // 화면을 떠나는 순간의 상태를 남깁니다. (스크롤 위치는 떠날 때의 값이 필요해서 정리 단계에서 저장)
     return () => {
-      rememberView<ListMemory>(LIST_MEMORY, { key, query, filter, limit, scrollTop: scrollTopRef.current })
+      // 기록이 하나도 없으면 검색 칸이 보이지 않으므로, 보이지 않는 검색어·필터는 남기지 않습니다.
+      rememberView<ListMemory>(
+        LIST_MEMORY,
+        hasDreams
+          ? { key, query, filter, limit, scrollTop: scrollTopRef.current }
+          : { key, query: '', filter: 'all', limit: PAGE_SIZE, scrollTop: 0 },
+      )
     }
-  }, [location.key, query, filter, limit])
+  }, [location.key, query, filter, limit, hasDreams])
 
   const lucidCount = useMemo(() => dreams.reduce((n, d) => (d.lucid ? n + 1 : n), 0), [dreams])
 
@@ -112,7 +128,7 @@ export function JournalScreen() {
   const remaining = results.length - visible.length
 
   const openDream = (id: string): void => {
-    navigate(dreamPath(id))
+    navigate(dreamPath(id), { state: FROM_LIST_STATE })
   }
   const addDream = (): void => {
     navigate('/journal/new')

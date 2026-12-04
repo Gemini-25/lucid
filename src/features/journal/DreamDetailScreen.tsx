@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { IconEdit, IconTrash } from '../../components/icons'
 import {
   Badge,
@@ -17,7 +17,7 @@ import {
 import { formatDate, formatTime } from '../../lib/dates'
 import { actions, useStore } from '../../lib/store'
 import { MOOD_EMOJI, MOOD_LABEL, TECHNIQUE_LABEL } from '../../lib/types'
-import { BACK_TO_LIST, FROM_DETAIL_STATE, UNTITLED, dreamEditPath } from './journal-utils'
+import { BACK_TO_LIST, FROM_DETAIL_STATE, UNTITLED, cameFromList, dreamEditPath } from './journal-utils'
 import './journal.css'
 
 function formatStamp(ts: number): string {
@@ -29,14 +29,15 @@ export function DreamDetailScreen() {
   const { id } = useParams()
   const { dreams } = useStore()
   const navigate = useNavigate()
+  const location = useLocation()
   const [confirmOpen, setConfirmOpen] = useState(false)
   /** 삭제 직후 목록으로 넘어가는 동안 '찾을 수 없어요' 가 잠깐 보이지 않게 합니다. */
   const [deleted, setDeleted] = useState(false)
 
   const dream = id === undefined ? undefined : dreams.find((d) => d.id === id)
-  /** 목록으로 돌아가기. 목록은 보던 검색어와 위치를 되살립니다. */
+  /** 목록으로 돌아가기. 목록에서 열어 본 꿈이라면 목록이 보던 검색어와 위치를 되살립니다. */
   const backToList = (): void => {
-    navigate('/journal', BACK_TO_LIST)
+    navigate('/journal', cameFromList(location.state) ? BACK_TO_LIST : { replace: true })
   }
 
   if (!dream) {

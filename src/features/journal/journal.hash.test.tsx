@@ -4,13 +4,14 @@
  * MemoryRouter 테스트로는 드러나지 않는 순서 문제를 여기서 확인합니다.
  * (이 파일의 테스트는 window.history 를 실제로 쌓기 때문에 journal.test.tsx 와 분리했습니다.)
  */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastHost } from '../../components/ui'
 import { todayKey } from '../../lib/dates'
+import { handleHardwareBack } from '../../lib/hardwareBack'
 import { __resetStoreForTests, actions, getState } from '../../lib/store'
 import type { DreamInput } from '../../lib/types'
 import { DRAFT_KEY } from './draft'
@@ -140,6 +141,64 @@ describe('꿈 일기 (HashRouter)', () => {
     expect(lucidFilter()).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
     expect(screen.getByTestId('journal-summary')).toHaveTextContent('검색 결과 1개')
+  })
+
+  it('목록 밖에서 쓴 새 꿈의 상세에서 돌아오면, 예전 검색어를 되살리지 않아 새 꿈이 보인다', async () => {
+    const user = userEvent.setup()
+    seedDream({ title: '바다 수영', content: '파도가 높았다' })
+    renderHashApp('/journal')
+    await user.type(await screen.findByTestId('journal-search'), '바다')
+
+    // 알림을 눌러 새 기록 화면으로 (목록에서 연 것이 아님)
+    await user.click(screen.getByRole('button', { name: '알림으로 새 기록 열기' }))
+    await user.type(await screen.findByTestId('editor-content'), '숲속을 걸었다')
+    await user.click(screen.getByTestId('editor-save'))
+    await screen.findByTestId('dream-detail')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    expect(screen.getByTestId('journal-search')).toHaveValue('')
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(2)
+  })
+
+  it('검색 결과의 마지막 꿈을 지운 뒤 첫 꿈을 다시 써도, 보이지 않는 검색어가 남아 새 꿈을 가리지 않는다', async () => {
+    const user = userEvent.setup()
+    seedDream({ title: '바다 수영', content: '파도가 높았다' })
+    renderHashApp('/journal')
+    await user.type(await screen.findByTestId('journal-search'), '바다')
+    await user.click(screen.getByTestId('dream-card'))
+    await user.click(await screen.findByTestId('detail-delete'))
+    await user.click(within(screen.getByTestId('confirm-dialog')).getByRole('button', { name: '삭제' }))
+    expect(await screen.findByTestId('journal-empty')).toBeInTheDocument()
+
+    // 쓰다가 버리고 돌아와도, 저장하고 돌아와도 검색어는 남아 있지 않아요
+    await user.click(screen.getByRole('button', { name: '첫 꿈 기록하기' }))
+    await user.type(await screen.findByTestId('editor-content'), '숲속을 걸었다')
+    await user.click(screen.getByTestId('editor-save'))
+    await screen.findByTestId('dream-detail')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    expect(screen.getByTestId('journal-search')).toHaveValue('')
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
+  })
+
+  it('수정 화면에서 태그를 적다 만 채 하드웨어 뒤로를 누르면, 닫히지 않고 버릴지 묻는다', async () => {
+    const user = userEvent.setup()
+    const dream = seedDream({ title: '원래', content: '내용' })
+    renderHashApp(`/journal/${dream.id}/edit`)
+    const tagBox = within(await screen.findByTestId('editor-tags')).getByRole('textbox')
+    await user.type(tagBox, '학교')
+    expect(tagBox).toHaveFocus()
+
+    const navigate = vi.fn()
+    act(() => handleHardwareBack(navigate, ['/', '/journal']))
+
+    // 적어 둔 글이 태그로 들어가 '바뀐 내용 있음' 이 된 다음에 뒤로가 눌려야 합니다.
+    expect(await screen.findByTestId('confirm-dialog')).toBeInTheDocument()
+    expect(screen.getByTestId('dream-editor')).toBeInTheDocument()
+    expect(within(screen.getByTestId('editor-tags')).getByRole('button', { name: '학교 삭제' })).toBeInTheDocument()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(getState().dreams[0].tags).toEqual([])
   })
 
   it('새 기록을 쓰다 버리면 이전 화면으로 돌아가고 임시 저장도 남지 않는다', async () => {

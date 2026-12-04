@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -343,6 +344,22 @@ export function TagInput({
 }) {
   const [text, setText] = useState('')
   const full = value.length >= max
+  const wrapRef = useRef<HTMLDivElement>(null)
+  /** 입력 칸을 떠나며 태그가 들어갈 때, 그 직전의 높이 (아래에서 눌리고 있는 버튼이 밀리지 않게 보정할 기준) */
+  const heightBeforeBlurRef = useRef<number | null>(null)
+
+  // 아래쪽 버튼을 누르는 순간 태그가 들어가 화면이 밀리면 그 버튼이 눌리지 않습니다.
+  // 늘어난 높이만큼 스크롤을 옮겨, 누르고 있던 버튼이 손가락 아래에 그대로 있게 합니다.
+  useLayoutEffect(() => {
+    const before = heightBeforeBlurRef.current
+    if (before === null) return
+    heightBeforeBlurRef.current = null
+    const wrap = wrapRef.current
+    const scroller = wrap?.closest<HTMLElement>('.screen-body')
+    if (!wrap || !scroller) return
+    const delta = wrap.offsetHeight - before
+    if (delta !== 0) scroller.scrollTop += delta
+  })
   /** 넣었거나 넣을 필요가 없으면 true. 가득 차서 못 넣었으면 false (적은 글을 지우지 않도록). */
   const add = (raw: string): boolean => {
     const t = raw.trim().slice(0, 30)
@@ -354,9 +371,18 @@ export function TagInput({
   const commit = () => {
     if (add(text)) setText('')
   }
+  const remove = (tag: string) => {
+    const kept = value.filter((v) => v !== tag)
+    const pending = text.trim().slice(0, 30)
+    // 가득 차서 넣지 못하고 입력 칸에 남아 있던 글은, 자리가 난 김에 함께 넣습니다.
+    if (full && pending && !kept.includes(pending)) {
+      onChange([...kept, pending])
+      setText('')
+    } else onChange(kept)
+  }
   const rest = full ? [] : suggestions.filter((s) => !value.includes(s))
   return (
-    <div className="stack-sm">
+    <div className="stack-sm" ref={wrapRef}>
       {value.length > 0 && (
         <div className="row-wrap">
           {value.map((t) => (
@@ -365,7 +391,7 @@ export function TagInput({
               type="button"
               className="chip selected"
               aria-label={`${t} 삭제`}
-              onClick={() => onChange(value.filter((v) => v !== t))}
+              onClick={() => remove(t)}
             >
               {t} ✕
             </button>
@@ -384,8 +410,18 @@ export function TagInput({
           onChange={(e) => setText(e.target.value)}
           // 적어 놓고 '추가' 를 누르지 않은 채 저장하거나 다른 곳을 눌러도 사라지지 않게 합니다.
           // (앱이 뒤로 가면서 포커스를 잃은 경우는 쓰던 글을 그대로 둡니다)
-          onBlur={() => {
-            if (document.hasFocus()) commit()
+          onBlur={(e) => {
+            if (!document.hasFocus()) return
+            const wrap = wrapRef.current
+            const next = e.relatedTarget
+            const below =
+              wrap !== null &&
+              next instanceof Node &&
+              !wrap.contains(next) &&
+              (wrap.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 &&
+              wrap.closest('.screen-body')?.contains(next) === true
+            if (below && text.trim() !== '') heightBeforeBlurRef.current = wrap.offsetHeight
+            commit()
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {

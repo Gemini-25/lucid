@@ -2,6 +2,7 @@
  * 안드로이드 하드웨어(제스처) 뒤로 가기 처리.
  * 화면에 보이는 버튼을 그대로 눌러 주는 방식이라, 화면마다 다른 '뒤로' 동작이 똑같이 적용됩니다.
  */
+import { flushSync } from 'react-dom'
 import type { NavigateFunction } from 'react-router-dom'
 import { minimizeApp } from './platform'
 
@@ -33,12 +34,14 @@ export function handleHardwareBack(navigate: NavigateFunction, tabPaths: readonl
   }
   // 4) 그 밖의 화면: 화면 왼쪽 위의 뒤로 버튼과 똑같이 동작하게 합니다.
   //    (꿈 수정 화면의 "작성 중인 내용을 버릴까요?" 확인처럼 화면마다 다른 동작을 그대로 살립니다)
-  const backButton = document.querySelector<HTMLButtonElement>('.screen-header .icon-btn[aria-label="뒤로"]')
-  if (backButton) {
-    // 입력 칸에 쓰다 만 글(태그 등)이 먼저 반영되도록 포커스를 뗀 다음 누릅니다.
+  const headerBack = (): HTMLButtonElement | null =>
+    document.querySelector<HTMLButtonElement>('.screen-header .icon-btn[aria-label="뒤로"]')
+  if (headerBack()) {
+    // 입력 칸에 쓰다 만 글(태그 등)이 먼저 반영되도록 포커스를 뗍니다.
+    // 그 변화가 화면에 반영된 다음에 눌러야 "작성 중인 내용을 버릴까요?" 확인이 제대로 뜹니다.
     const focused = document.activeElement
-    if (focused instanceof HTMLElement && focused !== document.body) focused.blur()
-    backButton.click()
+    if (focused instanceof HTMLElement && focused !== document.body) flushSync(() => focused.blur())
+    headerBack()?.click()
     return
   }
   if (window.history.length > 1) navigate(-1)
