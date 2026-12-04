@@ -1,12 +1,13 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { IconMoon } from '../../components/icons'
 import { Button, Screen, useNow } from '../../components/ui'
 import { formatTime } from '../../lib/dates'
 import { useStore } from '../../lib/store'
 import type { SleepSession } from '../../lib/types'
-import { EndSessionDialog } from './EndSessionDialog'
+import { ArmedConfirmDialog, EndSessionDialog } from './EndSessionDialog'
 import { useAlarmPermission } from './permission'
+import { useArmed } from './useArmed'
 import {
   ALARMS_BLOCKED_TEXT,
   NO_ALARM_LEFT_TEXT,
@@ -20,11 +21,19 @@ function ActiveContent({ session }: { session: SleepSession }) {
   const navigate = useNavigate()
   const now = useNow(1000)
   const [endDialog, setEndDialog] = useState(false)
+  const [earlyDialog, setEarlyDialog] = useState(false)
+  // 이 화면은 1초마다 다시 그려지므로, 창에 넘기는 함수는 고정해 둡니다. (창이 매번 포커스를 다시 잡지 않도록)
+  const closeEndDialog = useCallback(() => setEndDialog(false), [])
+  const closeEarlyDialog = useCallback(() => setEarlyDialog(false), [])
   // 알림이 꺼져 있으면 "알람은 그대로 울려요" 라는 안내가 거짓이 되므로 확인해 둡니다.
   // (설정에서 알림을 켜고 돌아오면 다시 확인하고 알람도 다시 예약해요)
   const permission = useAlarmPermission()
+  // '지금 수면 시작', '수면 모드 열기' 버튼과 같은 자리에 아래 버튼들이 나타나므로,
+  // 들어온 직후에는 잠깐 막아 둡니다. (두 번 누른 손가락이 꿈 메모나 WBTB 를 열어 버리지 않도록)
+  const armed = useArmed()
 
-  const wbtbDue = session.wbtbAt !== null && session.wbtbWokeAt === null && now >= session.wbtbAt
+  const wbtbPending = session.wbtbAt !== null && session.wbtbWokeAt === null
+  const wbtbDue = wbtbPending && session.wbtbAt !== null && now >= session.wbtbAt
   const awakeNow = session.wbtbWokeAt !== null && session.backToSleepAt === null
   const prominentWoke = wbtbDue || awakeNow
   const justStarted = minutesBetween(session.startedAt, now) < 1
@@ -59,20 +68,49 @@ function ActiveContent({ session }: { session: SleepSession }) {
           variant={prominentWoke ? 'secondary' : 'ghost'}
           size={prominentWoke ? 'lg' : 'md'}
           block
+          disabled={!armed}
           data-testid="sleep-woke"
-          onClick={() => navigate('/sleep/wbtb')}
+          onClick={() => {
+            // WBTB 화면에 들어가면 깼다고 기록되면서 예약된 WBTB 알람이 꺼져요.
+            // 어두운 데서 잘못 눌러 알람을 잃지 않도록, 알람 시각 전이라면 한 번 더 물어봅니다.
+            // (화면의 시계가 아니라 지금 시각으로 판단해요)
+            const t = Date.now()
+            if (wbtbPending && session.wbtbAt !== null && t < session.wbtbAt) setEarlyDialog(true)
+            else navigate('/sleep/wbtb')
+          }}
         >
           깼어요 · WBTB 시작
         </Button>
-        <Button variant="ghost" block data-testid="sleep-note" onClick={() => navigate('/journal/new')}>
+        <Button
+          variant="ghost"
+          block
+          disabled={!armed}
+          data-testid="sleep-note"
+          onClick={() => navigate('/journal/new')}
+        >
           꿈 메모하기
         </Button>
-        <Button variant="ghost" block data-testid="sleep-end" onClick={() => setEndDialog(true)}>
+        <Button variant="ghost" block disabled={!armed} data-testid="sleep-end" onClick={() => setEndDialog(true)}>
           아침 기상 · 세션 종료
         </Button>
       </div>
 
-      <EndSessionDialog open={endDialog} onClose={() => setEndDialog(false)} replace />
+      <EndSessionDialog open={endDialog} onClose={closeEndDialog} replace />
+      <ArmedConfirmDialog
+        open={earlyDialog}
+        title="지금 WBTB 를 시작할까요?"
+        message={
+          session.wbtbAt !== null
+            ? `지금 시작하면 ${formatTime(session.wbtbAt)}에 맞춰 둔 WBTB 알람은 울리지 않아요. 잠에서 깼을 때만 시작해 주세요.`
+            : '잠에서 깼을 때만 시작해 주세요.'
+        }
+        confirmLabel="지금 시작"
+        onCancel={closeEarlyDialog}
+        onConfirm={() => {
+          setEarlyDialog(false)
+          navigate('/sleep/wbtb')
+        }}
+      />
     </Screen>
   )
 }

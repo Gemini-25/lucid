@@ -309,9 +309,8 @@ describe('SettingsScreen', () => {
   it('앱으로 돌아오면 예약된 알림을 다시 읽어요', async () => {
     renderAt('/more/settings')
     const line = screen.getByTestId('settings-rc-pending')
-    await waitFor(() => expect(line).toHaveTextContent('예약된 알림이 없어요'))
     // 처음 화면을 열 때의 1초 뒤 재확인이 끝난 다음, 설정은 그대로인데 예약만 바뀐 상황을 만들어요
-    await new Promise((resolve) => setTimeout(resolve, 1150))
+    await waitFor(() => expect(line).toHaveTextContent('예약된 알림이 없어요'), { timeout: 3000 })
     await resyncAll()
     expect(line).toHaveTextContent('예약된 알림이 없어요')
 
@@ -322,9 +321,38 @@ describe('SettingsScreen', () => {
     await waitFor(() => expect(line).toHaveTextContent(/다음 알림 .+ · 예약 \d+개/))
   })
 
-  it('예약이 없으면 없다고 알려 줘요', async () => {
+  it('예약이 없으면 다시 확인한 뒤에 없다고 알려 줘요', async () => {
     renderAt('/more/settings')
-    await waitFor(() => expect(screen.getByTestId('settings-rc-pending')).toHaveTextContent('예약된 알림이 없어요'))
+    const line = screen.getByTestId('settings-rc-pending')
+    // 처음 읽은 0개는 아직 예약 전일 수 있어서 바로 "없어요"라고 하지 않아요
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(line).toHaveTextContent('예약된 알림을 확인하고 있어요')
+    await waitFor(() => expect(line).toHaveTextContent('예약된 알림이 없어요'), { timeout: 3000 })
+  })
+
+  it('알림을 다시 켜면 "없어요"를 거치지 않고 새 예약을 보여 줘요', async () => {
+    // 앱에서는 sync 가 설정 변화를 보고 예약해요. 테스트에서는 같은 일을 직접 흉내 내요.
+    actions.updateSettings({ rcEnabled: false })
+    const user = userEvent.setup()
+    renderAt('/more/settings')
+    expect(screen.queryByTestId('settings-rc-pending')).not.toBeInTheDocument()
+    // 꺼진 상태에서 읽은 "0개"가 확정될 때까지 기다려요
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+
+    await user.click(screen.getByTestId('settings-rc-toggle'))
+    const line = screen.getByTestId('settings-rc-pending')
+    expect(line).toHaveTextContent('예약된 알림을 확인하고 있어요')
+    const seen: string[] = []
+    const observer = new MutationObserver(() => seen.push(line.textContent ?? ''))
+    observer.observe(line, { childList: true, characterData: true, subtree: true })
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      await resyncAll()
+      await waitFor(() => expect(line).toHaveTextContent(/다음 알림 .+ · 예약 \d+개/), { timeout: 3000 })
+    } finally {
+      observer.disconnect()
+    }
+    expect(seen.some((text) => text.includes('없어요'))).toBe(false)
   })
 
   it('알림 권한이 꺼져 있으면 허용 버튼을 보여 주고, 허용하면 알림을 예약해요', async () => {
@@ -547,7 +575,9 @@ describe('StrictMode', () => {
       expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
       if (path === '/more/settings') {
         await waitFor(() => expect(screen.getByTestId('settings-notif-permission')).toHaveTextContent('허용됨'))
-        await waitFor(() => expect(screen.getByTestId('settings-rc-pending')).not.toHaveTextContent('확인하고 있어요'))
+        await waitFor(() => expect(screen.getByTestId('settings-rc-pending')).not.toHaveTextContent('확인하고 있어요'), {
+          timeout: 3000,
+        })
       }
       view.unmount()
       expect(errors).not.toHaveBeenCalled()

@@ -5,6 +5,7 @@ import { formatDate, formatDuration, formatTime } from '../../lib/dates'
 import { MINUTE } from '../../lib/schedule'
 import { actions, getState, useStore } from '../../lib/store'
 import { TECHNIQUE_LABEL, type SleepSession } from '../../lib/types'
+import { useArmed } from './useArmed'
 
 /** 이 시간 안에 끝난 세션까지만 "지난밤" 으로 보여 줍니다. */
 const RECENT_MS = 18 * 60 * MINUTE
@@ -22,6 +23,9 @@ export function MorningScreen() {
   // 이 화면이 종료할 세션의 ID. 종료 뒤에는 기록(sessions)에서 이 ID 로 다시 찾아 보여 줍니다.
   const [endingId] = useState<string | null>(() => getState().activeSession?.id ?? null)
   const handledRef = useRef(false)
+  // '세션 종료' 확인 버튼과 같은 자리에 아래 버튼이 나타나므로, 들어온 직후에는 잠깐 막아 둡니다.
+  // (두 번 누른 손가락이 요약을 보기도 전에 '기억나지 않아요'를 눌러 버리지 않도록)
+  const armed = useArmed()
 
   // 화면에 들어오면 진행 중인 세션을 한 번만 종료합니다. (남은 알람은 자동으로 취소돼요)
   useEffect(() => {
@@ -51,6 +55,7 @@ export function MorningScreen() {
           <Button
             size="lg"
             block
+            disabled={!armed}
             data-testid="morning-record"
             onClick={() => navigate('/journal/new', { replace: true })}
           >
@@ -59,6 +64,7 @@ export function MorningScreen() {
           <Button
             variant="ghost"
             block
+            disabled={!armed}
             data-testid="morning-skip"
             onClick={() => {
               toast('괜찮아요. 꿈 기억은 연습할수록 좋아져요.')

@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent, { type UserEvent } from '@testing-library/user-event'
 import { StrictMode } from 'react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -90,6 +90,20 @@ async function resumeAppAndSettle(): Promise<void> {
     document.dispatchEvent(new Event('visibilitychange'))
     for (let i = 0; i < 5; i++) await Promise.resolve()
   })
+}
+
+/**
+ * 방금 나타난 확인 버튼과 화면 아래 버튼은 잠깐 눌리지 않아요 (두 번 누르기 방지).
+ * 눌릴 수 있게 될 때까지 기다렸다가 누릅니다.
+ */
+async function clickWhenArmed(user: UserEvent, element: HTMLElement): Promise<void> {
+  await waitForArmed(element)
+  await user.click(element)
+}
+
+/** 버튼이 눌릴 수 있게 될 때까지 기다립니다. (기기가 느려도 흔들리지 않게 넉넉히) */
+async function waitForArmed(element: HTMLElement): Promise<void> {
+  await waitFor(() => expect(element).toBeEnabled(), { timeout: 4000 })
 }
 
 /** 화면이 꺼졌거나(hidden) 다시 켜진(visible) 상태를 흉내 냅니다. */
@@ -535,7 +549,7 @@ describe('SleepScreen · 진행 중인 세션', () => {
 
     await user.click(screen.getByTestId('sleep-end'))
     dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: '세션 종료' }))
+    await clickWhenArmed(user, within(dialog).getByRole('button', { name: '세션 종료' }))
     expect(await screen.findByTestId('morning-screen')).toBeInTheDocument()
     expect(getState().activeSession).toBeNull()
     expect(getState().sessions).toHaveLength(1)
@@ -626,16 +640,138 @@ describe('SleepActiveScreen', () => {
     seedActive({ startedAt: NOW - 301 * MINUTE })
     const user = userEvent.setup()
     renderAt('/sleep/active')
-    await user.click(screen.getByTestId('sleep-woke'))
+    await clickWhenArmed(user, screen.getByTestId('sleep-woke'))
     expect(screen.getByTestId('wbtb-screen')).toBeInTheDocument()
     expect(getState().activeSession?.wbtbWokeAt).toBe(NOW)
+  })
+
+  it('WBTB 알람 전에 깼어요를 누르면, 알람이 꺼진다고 알리고 한 번 더 물어봐요', async () => {
+    // WBTB 화면에 들어가면 예약된 알람이 꺼지므로, 어두운 데서 잘못 눌렀을 때 알람을 잃지 않게 해요
+    const session = seedActive({ startedAt: NOW - 60 * MINUTE })
+    const user = userEvent.setup()
+    renderAt('/sleep/active')
+    await clickWhenArmed(user, screen.getByTestId('sleep-woke'))
+
+    let dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('지금 WBTB 를 시작할까요?')).toBeInTheDocument()
+    expect(dialog).toHaveTextContent(`${formatTime(session.wbtbAt ?? 0)}에 맞춰 둔 WBTB 알람은 울리지 않아요`)
+    expect(screen.queryByTestId('wbtb-screen')).not.toBeInTheDocument()
+    expect(getState().activeSession?.wbtbWokeAt).toBeNull()
+
+    await user.click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByTestId('sleep-active')).toBeInTheDocument()
+    expect(getState().activeSession?.wbtbWokeAt).toBeNull()
+
+    await clickWhenArmed(user, screen.getByTestId('sleep-woke'))
+    dialog = screen.getByRole('dialog')
+    await clickWhenArmed(user, within(dialog).getByRole('button', { name: '지금 시작' }))
+    expect(screen.getByTestId('wbtb-screen')).toBeInTheDocument()
+    expect(getState().activeSession?.wbtbWokeAt).toBe(NOW)
+  })
+
+  it('WBTB 알람이 없거나 이미 깼다고 기록한 세션에서는 묻지 않고 바로 가요', async () => {
+    const user = userEvent.setup()
+    seedActive({ startedAt: NOW - 60 * MINUTE, wbtbAt: null, techniques: ['cue'] })
+    const first = renderAt('/sleep/active')
+    await clickWhenArmed(user, screen.getByTestId('sleep-woke'))
+    expect(screen.getByTestId('wbtb-screen')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    first.unmount()
+
+    seedActive({ startedAt: NOW - 60 * MINUTE, wbtbWokeAt: NOW - 5 * MINUTE })
+    renderAt('/sleep/active')
+    await clickWhenArmed(user, screen.getByTestId('sleep-woke'))
+    expect(screen.getByTestId('wbtb-screen')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getState().activeSession?.wbtbWokeAt).toBe(NOW - 5 * MINUTE)
+  })
+
+  it('알람 시각이 지났는지는 화면에 그려진 시계가 아니라 누르는 순간의 시각으로 판단해요', async () => {
+    seedActive({ startedAt: NOW - 299 * MINUTE })
+    const user = userEvent.setup()
+    renderAt('/sleep/active')
+    // 화면은 아직 갱신되지 않았지만(1초 간격) 실제로는 알람 시각이 지남
+    vi.setSystemTime(NOW + 2 * MINUTE)
+    await clickWhenArmed(user, screen.getByTestId('sleep-woke'))
+    expect(screen.getByTestId('wbtb-screen')).toBeInTheDocument()
+    expect(getState().activeSession?.wbtbWokeAt).toBe(NOW + 2 * MINUTE)
+  })
+
+  it('세션 종료 확인 버튼은 창이 뜬 직후에는 눌리지 않아요 (두 번 누르기 방지)', async () => {
+    // 수면 모드 화면에서는 종료 버튼과 확인 버튼이 같은 자리에 있어서, 두 번 누르면 확인까지 넘어가 버려요
+    seedActive({ startedAt: NOW - 2 * HOUR })
+    renderAt('/sleep/active')
+    const end = screen.getByTestId('sleep-end')
+    await waitForArmed(end)
+    fireEvent.click(end)
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: '세션 종료' })
+    expect(confirm).toBeDisabled()
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    expect(screen.getByTestId('sleep-active')).toBeInTheDocument()
+    expect(getState().activeSession).not.toBeNull()
+    expect(getState().sessions).toHaveLength(0)
+    // 취소는 바로 눌려요
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: '취소' })).toBeEnabled()
+
+    // 잠깐 뒤에는 눌려요
+    await waitForArmed(confirm)
+    fireEvent.click(confirm)
+    expect(await screen.findByTestId('morning-screen')).toBeInTheDocument()
+    expect(getState().activeSession).toBeNull()
+
+    // 같은 자리에 나타나는 아침 화면의 버튼도 잠깐은 눌리지 않아요
+    const skip = screen.getByTestId('morning-skip')
+    expect(skip).toBeDisabled()
+    expect(screen.getByTestId('morning-record')).toBeDisabled()
+    fireEvent.click(skip)
+    expect(screen.getByTestId('morning-screen')).toBeInTheDocument()
+    expect(screen.queryByText(/꿈 기억은 연습할수록 좋아져요/)).not.toBeInTheDocument()
+    await waitForArmed(skip)
+    expect(screen.getByTestId('morning-record')).toBeEnabled()
+  })
+
+  it('확인 창을 닫았다가 다시 열면 확인 버튼이 다시 잠깐 막혀요', async () => {
+    seedActive({ startedAt: NOW - 2 * HOUR })
+    const user = userEvent.setup()
+    renderAt('/sleep/active')
+    await clickWhenArmed(user, screen.getByTestId('sleep-end'))
+    let dialog = screen.getByRole('dialog')
+    await waitForArmed(within(dialog).getByRole('button', { name: '세션 종료' }))
+    await user.click(within(dialog).getByRole('button', { name: '취소' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await clickWhenArmed(user, screen.getByTestId('sleep-end'))
+    dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('button', { name: '세션 종료' })).toBeDisabled()
+    expect(getState().activeSession).not.toBeNull()
+  })
+
+  it("'지금 수면 시작'을 두 번 눌러도, 같은 자리에 나타난 버튼이 따라 눌리지 않아요", async () => {
+    renderAt('/sleep')
+    fireEvent.click(screen.getByTestId('sleep-start'))
+    expect(await screen.findByTestId('sleep-active')).toBeInTheDocument()
+    // 수면 모드 화면이 뜬 직후에 이어진 두 번째 터치
+    for (const id of ['sleep-note', 'sleep-woke', 'sleep-end']) {
+      expect(screen.getByTestId(id)).toBeDisabled()
+      fireEvent.click(screen.getByTestId(id))
+    }
+    expect(screen.getByTestId('sleep-active')).toBeInTheDocument()
+    expect(screen.queryByTestId('probe')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(getState().activeSession?.wbtbWokeAt).toBeNull()
+
+    await waitForArmed(screen.getByTestId('sleep-note'))
+    expect(screen.getByTestId('sleep-woke')).toBeEnabled()
+    expect(screen.getByTestId('sleep-end')).toBeEnabled()
   })
 
   it('꿈 메모하기는 일기 작성 화면으로 가요', async () => {
     seedActive({ startedAt: NOW - 60 * MINUTE })
     const user = userEvent.setup()
     renderAt('/sleep/active')
-    await user.click(screen.getByRole('button', { name: '꿈 메모하기' }))
+    await clickWhenArmed(user, screen.getByRole('button', { name: '꿈 메모하기' }))
     expect(screen.getByTestId('probe')).toHaveTextContent('/journal/new')
     expect(getState().activeSession).not.toBeNull()
   })
@@ -644,8 +780,8 @@ describe('SleepActiveScreen', () => {
     seedActive({ startedAt: NOW - 8 * HOUR })
     const user = userEvent.setup()
     renderAt('/sleep/active')
-    await user.click(screen.getByTestId('sleep-end'))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '세션 종료' }))
+    await clickWhenArmed(user, screen.getByTestId('sleep-end'))
+    await clickWhenArmed(user, within(screen.getByRole('dialog')).getByRole('button', { name: '세션 종료' }))
     expect(await screen.findByTestId('morning-screen')).toBeInTheDocument()
     expect(screen.getByTestId('morning-duration')).toHaveTextContent('8시간')
     expect(getState().activeSession).toBeNull()
@@ -781,7 +917,7 @@ describe('WbtbScreen', () => {
     const user = userEvent.setup()
     renderAt('/sleep/wbtb')
     await user.click(screen.getByTestId('wbtb-end'))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '세션 종료' }))
+    await clickWhenArmed(user, within(screen.getByRole('dialog')).getByRole('button', { name: '세션 종료' }))
     expect(await screen.findByTestId('morning-screen')).toBeInTheDocument()
     expect(screen.getByTestId('morning-duration')).toHaveTextContent('9시간')
     expect(getState().activeSession).toBeNull()
@@ -794,7 +930,7 @@ describe('WbtbScreen', () => {
     seedActive({ startedAt, cueTimes: [NOW + 5 * MINUTE, NOW + 40 * MINUTE, NOW + 70 * MINUTE] })
     const user = userEvent.setup()
     renderAt('/sleep/wbtb')
-    await user.click(screen.getByTestId('wbtb-back-to-sleep'))
+    await clickWhenArmed(user, screen.getByTestId('wbtb-back-to-sleep'))
 
     expect(screen.getByTestId('sleep-active')).toBeInTheDocument()
     const session = getState().activeSession
@@ -804,17 +940,33 @@ describe('WbtbScreen', () => {
     expect(screen.getByTestId('sleep-next')).toHaveTextContent(`${formatTime(NOW + 40 * MINUTE)} · 소리 신호`)
   })
 
+  it('들어온 직후에는 아래 버튼이 눌리지 않아요 (두 번 누르기 방지)', async () => {
+    seedActive({ startedAt: NOW - 300 * MINUTE })
+    renderAt('/sleep/wbtb')
+    const back = screen.getByTestId('wbtb-back-to-sleep')
+    expect(back).toBeDisabled()
+    expect(screen.getByTestId('wbtb-mild')).toBeDisabled()
+    expect(screen.getByTestId('wbtb-ssild')).toBeDisabled()
+    fireEvent.click(back)
+    expect(screen.getByTestId('wbtb-screen')).toBeInTheDocument()
+    expect(getState().activeSession?.backToSleepAt).toBeNull()
+
+    await waitForArmed(back)
+    expect(screen.getByTestId('wbtb-mild')).toBeEnabled()
+    expect(screen.getByTestId('wbtb-ssild')).toBeEnabled()
+  })
+
   it('MILD / SSILD / 꿈 메모 버튼이 각 화면으로 가요', async () => {
     const user = userEvent.setup()
     seedActive({ startedAt: NOW - 300 * MINUTE })
 
     let view = renderAt('/sleep/wbtb')
-    await user.click(screen.getByTestId('wbtb-mild'))
+    await clickWhenArmed(user, screen.getByTestId('wbtb-mild'))
     expect(screen.getByTestId('probe')).toHaveTextContent('/practice/mild?from=wbtb')
     view.unmount()
 
     view = renderAt('/sleep/wbtb')
-    await user.click(screen.getByTestId('wbtb-ssild'))
+    await clickWhenArmed(user, screen.getByTestId('wbtb-ssild'))
     expect(screen.getByTestId('probe')).toHaveTextContent('/practice/ssild?from=wbtb')
     view.unmount()
 
@@ -892,7 +1044,7 @@ describe('MorningScreen', () => {
     seedActive({ startedAt: NOW - 7 * HOUR })
     const user = userEvent.setup()
     renderAt('/sleep/morning')
-    await user.click(screen.getByTestId('morning-record'))
+    await clickWhenArmed(user, screen.getByTestId('morning-record'))
     expect(screen.getByTestId('probe')).toHaveTextContent('/journal/new')
     expect(getState().sessions).toHaveLength(1)
   })
@@ -901,7 +1053,7 @@ describe('MorningScreen', () => {
     seedActive({ startedAt: NOW - 7 * HOUR })
     const user = userEvent.setup()
     renderAt('/sleep/morning')
-    await user.click(screen.getByTestId('morning-skip'))
+    await clickWhenArmed(user, screen.getByTestId('morning-skip'))
     expect(screen.getByTestId('probe')).toHaveTextContent('/')
     expect(screen.getByText(/꿈 기억은 연습할수록 좋아져요/)).toBeInTheDocument()
     expect(getState().activeSession).toBeNull()
@@ -927,7 +1079,7 @@ describe('전체 흐름 (StrictMode)', () => {
     await resumeAppAndSettle()
     expect(screen.getByText('잠든 지 5시간 1분')).toBeInTheDocument()
     expect(screen.getByTestId('sleep-woke')).toHaveClass('btn-secondary')
-    await user.click(screen.getByTestId('sleep-woke'))
+    await clickWhenArmed(user, screen.getByTestId('sleep-woke'))
     expect(screen.getByTestId('wbtb-screen')).toBeInTheDocument()
     expect(getState().activeSession?.wbtbWokeAt).toBe(NOW + 301 * MINUTE)
 
@@ -936,7 +1088,7 @@ describe('전체 흐름 (StrictMode)', () => {
     await resumeAppAndSettle()
     expect(screen.getByTestId('wbtb-awake-time')).toHaveTextContent('11:00')
     expect(screen.getByText('이제 다시 잠자리에 들 시간이에요')).toBeInTheDocument()
-    await user.click(screen.getByTestId('wbtb-back-to-sleep'))
+    await clickWhenArmed(user, screen.getByTestId('wbtb-back-to-sleep'))
     expect(screen.getByTestId('sleep-active')).toBeInTheDocument()
     expect(getState().activeSession?.backToSleepAt).toBe(NOW + 312 * MINUTE)
     expect(getState().activeSession?.wbtbWokeAt).toBe(NOW + 301 * MINUTE)
@@ -945,8 +1097,8 @@ describe('전체 흐름 (StrictMode)', () => {
     vi.setSystemTime(NOW + 8 * HOUR)
     await resumeAppAndSettle()
     expect(screen.getByTestId('sleep-next')).toHaveTextContent('남은 알람이 없어요')
-    await user.click(screen.getByTestId('sleep-end'))
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '세션 종료' }))
+    await clickWhenArmed(user, screen.getByTestId('sleep-end'))
+    await clickWhenArmed(user, within(screen.getByRole('dialog')).getByRole('button', { name: '세션 종료' }))
     expect(await screen.findByTestId('morning-screen')).toBeInTheDocument()
     expect(screen.getByTestId('morning-duration')).toHaveTextContent('8시간')
     expect(endSpy).toHaveBeenCalledTimes(1)
@@ -956,7 +1108,7 @@ describe('전체 흐름 (StrictMode)', () => {
     expect(state.sessions[0]?.startedAt).toBe(NOW)
     expect(state.sessions[0]?.endedAt).toBe(NOW + 8 * HOUR)
 
-    await user.click(screen.getByTestId('morning-record'))
+    await clickWhenArmed(user, screen.getByTestId('morning-record'))
     expect(screen.getByTestId('probe')).toHaveTextContent('/journal/new')
 
     expect(errorSpy).not.toHaveBeenCalled()

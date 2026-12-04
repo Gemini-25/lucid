@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { Button, Card, ProgressRing, Screen, useNow } from '../../components/ui'
 import { formatClock, formatDuration } from '../../lib/dates'
@@ -7,6 +7,7 @@ import { MINUTE } from '../../lib/schedule'
 import { actions, getState, useStore } from '../../lib/store'
 import type { SleepSession } from '../../lib/types'
 import { EndSessionDialog } from './EndSessionDialog'
+import { useArmed } from './useArmed'
 
 /** 다시 잠든 지 이만큼 지난 뒤에 또 깨면, 깨어 있는 시간을 처음부터 다시 잽니다. */
 const REWAKE_GAP_MS = 20 * MINUTE
@@ -32,6 +33,10 @@ function WbtbContent({ session }: { session: SleepSession }) {
   const navigate = useNavigate()
   const now = useNow(1000)
   const [endDialog, setEndDialog] = useState(false)
+  // 이 화면은 1초마다 다시 그려지므로, 창에 넘기는 함수는 고정해 둡니다.
+  const closeEndDialog = useCallback(() => setEndDialog(false), [])
+  // 직전 화면에서 누른 버튼과 같은 자리라, 들어온 직후에는 아래 버튼을 잠깐 막아 둡니다.
+  const armed = useArmed()
   const sessionId = session.id
 
   // 화면을 실제로 보고 있을 때만 "깼어요" 로 기록합니다.
@@ -92,14 +97,25 @@ function WbtbContent({ session }: { session: SleepSession }) {
       testId="wbtb-screen"
       footer={
         <>
-          <Button size="lg" block data-testid="wbtb-mild" onClick={() => navigate('/practice/mild?from=wbtb')}>
+          <Button
+            size="lg"
+            block
+            disabled={!armed}
+            data-testid="wbtb-mild"
+            onClick={() => navigate('/practice/mild?from=wbtb')}
+          >
             MILD 하고 자기
           </Button>
           <div className="grid-2 sleep-wbtb-choices">
-            <Button variant="secondary" data-testid="wbtb-ssild" onClick={() => navigate('/practice/ssild?from=wbtb')}>
+            <Button
+              variant="secondary"
+              disabled={!armed}
+              data-testid="wbtb-ssild"
+              onClick={() => navigate('/practice/ssild?from=wbtb')}
+            >
               SSILD 하고 자기
             </Button>
-            <Button variant="ghost" data-testid="wbtb-back-to-sleep" onClick={backToSleep}>
+            <Button variant="ghost" disabled={!armed} data-testid="wbtb-back-to-sleep" onClick={backToSleep}>
               그냥 다시 자기
             </Button>
           </div>
@@ -144,7 +160,7 @@ function WbtbContent({ session }: { session: SleepSession }) {
         벌써 아침이라면 · 세션 종료
       </Button>
 
-      <EndSessionDialog open={endDialog} onClose={() => setEndDialog(false)} replace />
+      <EndSessionDialog open={endDialog} onClose={closeEndDialog} replace />
     </Screen>
   )
 }

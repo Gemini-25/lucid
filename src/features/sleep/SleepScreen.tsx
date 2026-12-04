@@ -103,6 +103,8 @@ export function SleepScreen() {
   }, [])
 
   const hasAlarms = plan.wbtbEnabled || plan.cueEnabled
+  const closeEndDialog = useCallback(() => setEndDialog(false), [])
+  const closePermissionDialog = useCallback(() => setPermissionDialog(null), [])
 
   const previewCue = useCallback(() => {
     stopCueRef.current?.()
@@ -181,7 +183,7 @@ export function SleepScreen() {
         }
       >
         <ActiveSummary session={activeSession} now={now} />
-        <EndSessionDialog open={endDialog} onClose={() => setEndDialog(false)} />
+        <EndSessionDialog open={endDialog} onClose={closeEndDialog} />
       </Screen>
     )
   }
@@ -226,7 +228,7 @@ export function SleepScreen() {
         title="알림이 허용되지 않았어요"
         message="알림 권한이 없으면 WBTB 알람과 소리 신호가 울리지 않아요. 휴대폰 설정에서 루시드의 알림을 허용한 뒤 다시 시작하거나, 알람 없이 꿈 일기만 기록하며 잘 수 있어요."
         confirmLabel="그래도 시작"
-        onCancel={() => setPermissionDialog(null)}
+        onCancel={closePermissionDialog}
         onConfirm={() => {
           const intent = permissionDialog
           setPermissionDialog(null)
