@@ -636,7 +636,8 @@ a.list-item:active {
   color: var(--text-2);
 }
 
-.field .hint {
+.field .hint,
+.hint {
   font-size: 0.78rem;
   color: var(--text-3);
 }
