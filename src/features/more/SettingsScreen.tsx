@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { IconDownload, IconTrash, IconUpload } from '../../components/icons'
 import {
   Badge,
@@ -30,7 +31,7 @@ import { onAppResume } from '../../lib/platform'
 import { RC_DAYS_AHEAD } from '../../lib/schedule'
 import { actions, useStore } from '../../lib/store'
 import { resyncAll } from '../../lib/sync'
-import { LIMITS, type CueVolume, type Settings } from '../../lib/types'
+import { LIMITS, MY_SIGNS_MAX, type CueVolume, type Settings } from '../../lib/types'
 import './more.css'
 
 type ExactPermission = 'granted' | 'denied'
@@ -679,6 +680,7 @@ function ResetSection() {
 export function SettingsScreen() {
   const { settings, activeSession } = useStore()
   const { perm, reload, syncTick } = usePermissions()
+  const navigate = useNavigate()
   // 백업을 가져오면 입력 중이던 임시 값을 버리도록 입력 구역을 새로 만듭니다.
   const [epoch, setEpoch] = useState(0)
 
@@ -697,10 +699,13 @@ export function SettingsScreen() {
         <TagInput
           value={settings.mySigns}
           onChange={(mySigns) => actions.updateSettings({ mySigns })}
-          max={30}
+          max={MY_SIGNS_MAX}
           label="내 꿈 신호"
           placeholder="예: 돌아가신 할머니, 옛날 학교"
         />
+        <Button variant="ghost" onClick={() => navigate('/more/signs')} data-testid="settings-find-signs">
+          일기에서 꿈 신호 찾아보기
+        </Button>
       </Section>
 
       <Section title="진동" testId="settings-haptics">

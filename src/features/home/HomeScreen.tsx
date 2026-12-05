@@ -14,9 +14,12 @@ import {
 import { Badge, Button, Card, EmptyState, Screen, SectionTitle, Stat, toast, useNow } from '../../components/ui'
 import { addDays, formatDate, formatRelativeDate, formatTime, fromDateKey, toDateKey } from '../../lib/dates'
 import { getNotificationPermission, requestNotificationPermission } from '../../lib/notifications'
+import { programPhase } from '../../lib/program'
 import { computeStats } from '../../lib/stats'
 import { useStore } from '../../lib/store'
 import { resyncAll } from '../../lib/sync'
+import { ProgramCard } from '../program/ProgramCard'
+import { SignFinderCard } from '../signs/SignFinderCard'
 import { dreamHeadline, greetingFor, hasBedtimePractice, pickDailyTip, planSummary, recentDreams } from './helpers'
 import './home.css'
 
@@ -78,6 +81,8 @@ export function HomeScreen() {
   const tip = useMemo(() => pickDailyTip(fromDateKey(today)), [today])
 
   const rcTarget = settings.rcPerDay
+  // 2주 프로그램을 하는 동안에는 '오늘의 루틴' 대신 프로그램의 오늘 할 일을 보여 줍니다. (같은 내용이 두 번 나오지 않게)
+  const programActive = settings.program !== null && programPhase(settings.program, today) === 'active'
   const rcDone = stats.rcToday >= rcTarget
 
   /* ---------------------------- 알림 권한 배너 ---------------------------- */
@@ -262,6 +267,8 @@ export function HomeScreen() {
         </Card>
       )}
 
+      <ProgramCard />
+
       <div className="grid-3">
         <div className="home-stat" data-testid="home-streak">
           <Stat value={`${stats.journalStreak}일`} label="연속 기록" />
@@ -285,35 +292,37 @@ export function HomeScreen() {
         지금 현실 확인하기
       </Button>
 
-      <section className="stack-sm">
-        <SectionTitle>오늘의 루틴</SectionTitle>
-        <div className="list home-routine" data-testid="home-routine">
-          <RoutineRow
-            icon={<IconBook />}
-            title="꿈 일기 쓰기"
-            detail={hasDreamToday ? '오늘 아침의 꿈을 기록했어요' : '잊기 전에 바로 적어 보세요'}
-            done={hasDreamToday}
-            onClick={() => navigate('/journal/new')}
-            testId="home-routine-journal"
-          />
-          <RoutineRow
-            icon={<IconEye />}
-            title="현실 확인"
-            detail={rcDone ? `${stats.rcToday}/${rcTarget}회 · 오늘 목표를 채웠어요` : `${stats.rcToday}/${rcTarget}회`}
-            done={rcDone}
-            onClick={() => navigate('/practice/reality-check')}
-            testId="home-routine-rc"
-          />
-          <RoutineRow
-            icon={<IconTarget />}
-            title="잠들기 전 훈련"
-            detail={practicedToday ? '오늘 훈련을 마쳤어요' : 'MILD, SSILD, 소리 신호 훈련 중 하나를 해 보세요'}
-            done={practicedToday}
-            onClick={() => navigate('/practice')}
-            testId="home-routine-practice"
-          />
-        </div>
-      </section>
+      {programActive ? null : (
+        <section className="stack-sm">
+          <SectionTitle>오늘의 루틴</SectionTitle>
+          <div className="list home-routine" data-testid="home-routine">
+            <RoutineRow
+              icon={<IconBook />}
+              title="꿈 일기 쓰기"
+              detail={hasDreamToday ? '오늘 아침의 꿈을 기록했어요' : '잊기 전에 바로 적어 보세요'}
+              done={hasDreamToday}
+              onClick={() => navigate('/journal/new')}
+              testId="home-routine-journal"
+            />
+            <RoutineRow
+              icon={<IconEye />}
+              title="현실 확인"
+              detail={rcDone ? `${stats.rcToday}/${rcTarget}회 · 오늘 목표를 채웠어요` : `${stats.rcToday}/${rcTarget}회`}
+              done={rcDone}
+              onClick={() => navigate('/practice/reality-check')}
+              testId="home-routine-rc"
+            />
+            <RoutineRow
+              icon={<IconTarget />}
+              title="잠들기 전 훈련"
+              detail={practicedToday ? '오늘 훈련을 마쳤어요' : 'MILD, SSILD, 소리 신호 훈련 중 하나를 해 보세요'}
+              done={practicedToday}
+              onClick={() => navigate('/practice')}
+              testId="home-routine-practice"
+            />
+          </div>
+        </section>
+      )}
 
       {tip ? (
         <section className="stack-sm">
@@ -333,6 +342,8 @@ export function HomeScreen() {
           </Card>
         </section>
       ) : null}
+
+      <SignFinderCard />
 
       <section className="stack-sm">
         <SectionTitle>최근 꿈</SectionTitle>

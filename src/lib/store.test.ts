@@ -4,7 +4,14 @@ import { todayKey } from './dates'
 import { PRACTICE_MAX, sanitizeData, sanitizeDream, sanitizeSettings } from './sanitize'
 import { MINUTE } from './schedule'
 import { __resetStoreForTests, actions, flushStore, getState, initStore } from './store'
-import { DEFAULT_PLAN, DEFAULT_SETTINGS, type DreamInput } from './types'
+import {
+  DEFAULT_PLAN,
+  DEFAULT_SETTINGS,
+  IGNORED_SIGNS_MAX,
+  MY_SIGNS_MAX,
+  SEEN_SIGN_CANDIDATES_MAX,
+  type DreamInput,
+} from './types'
 
 const input: DreamInput = {
   date: todayKey(),
@@ -216,6 +223,108 @@ describe('store', () => {
     actions.updatePlan({ cueCount: 100, wbtbEnabled: false })
     expect(getState().settings.plan.cueCount).toBe(12)
     expect(getState().settings.plan.wbtbEnabled).toBe(false)
+  })
+})
+
+describe('꿈 신호 찾기 · 2주 프로그램 상태', () => {
+  it('프로그램 상태는 시작 날짜가 올바를 때만 받아들인다', () => {
+    expect(sanitizeSettings({}).program).toBeNull()
+    expect(sanitizeSettings({ program: 'x' }).program).toBeNull()
+    expect(sanitizeSettings({ program: { startDate: '2026-13-40' } }).program).toBeNull()
+    expect(sanitizeSettings({ program: { startDate: '2026-12-01', manualDone: ['a', 'a', 3, ' b '] } }).program).toEqual({
+      startDate: '2026-12-01',
+      manualDone: ['a', 'b'],
+    })
+  })
+
+  it('새 목록 설정은 문자열만 남기고 한도 안으로 자른다', () => {
+    const many = Array.from({ length: 400 }, (_, i) => `낱말${i}`)
+    const s = sanitizeSettings({ ignoredSigns: many, seenSignCandidates: many, mySigns: many })
+    expect(s.ignoredSigns).toHaveLength(IGNORED_SIGNS_MAX)
+    expect(s.seenSignCandidates).toHaveLength(SEEN_SIGN_CANDIDATES_MAX)
+    expect(s.mySigns).toHaveLength(MY_SIGNS_MAX)
+    expect(sanitizeSettings({ ignoredSigns: 'x', seenSignCandidates: [1, null] })).toMatchObject({
+      ignoredSigns: [],
+      seenSignCandidates: [],
+    })
+  })
+
+  it('내 꿈 신호 추가: 중복은 그대로 두고, 가득 차면 거절한다', () => {
+    expect(actions.addMySign('  학교  ')).toBe(true)
+    expect(actions.addMySign('학교')).toBe(true)
+    expect(getState().settings.mySigns).toEqual(['학교'])
+    expect(actions.addMySign('   ')).toBe(false)
+    for (let i = 0; i < MY_SIGNS_MAX; i += 1) actions.addMySign(`신호${i}`)
+    expect(getState().settings.mySigns).toHaveLength(MY_SIGNS_MAX)
+    expect(actions.addMySign('하나 더')).toBe(false)
+    expect(getState().settings.mySigns).not.toContain('하나 더')
+    // 이미 들어 있는 것은 가득 차 있어도 '추가됨' 으로 봅니다.
+    expect(actions.addMySign('학교')).toBe(true)
+  })
+
+  it('관심 없음과 본 후보는 중복 없이 쌓이고, 넘치면 오래된 것부터 버린다', () => {
+    actions.ignoreSign('바다')
+    actions.ignoreSign(' 바다 ')
+    actions.ignoreSign('')
+    expect(getState().settings.ignoredSigns).toEqual(['바다'])
+    for (let i = 0; i < IGNORED_SIGNS_MAX; i += 1) actions.ignoreSign(`낱말${i}`)
+    const ignored = getState().settings.ignoredSigns
+    expect(ignored).toHaveLength(IGNORED_SIGNS_MAX)
+    expect(ignored).not.toContain('바다')
+    expect(ignored.at(-1)).toBe(`낱말${IGNORED_SIGNS_MAX - 1}`)
+
+    actions.markSignCandidatesSeen(['학교', '학교', ' 엄마 ', ''])
+    expect(getState().settings.seenSignCandidates).toEqual(['학교', '엄마'])
+    const before = getState().settings
+    actions.markSignCandidatesSeen(['엄마', '학교'])
+    expect(getState().settings).toBe(before)
+  })
+
+  it('프로그램 시작 · 직접 체크 · 그만두기', async () => {
+    actions.setProgramTaskDone('read-mild', true)
+    expect(getState().settings.program).toBeNull()
+
+    actions.startProgram('2026-12-01')
+    expect(getState().settings.program).toEqual({ startDate: '2026-12-01', manualDone: [] })
+    actions.setProgramTaskDone('read-mild', true)
+    actions.setProgramTaskDone('read-mild', true)
+    expect(getState().settings.program?.manualDone).toEqual(['read-mild'])
+    actions.setProgramTaskDone('read-mild', false)
+    expect(getState().settings.program?.manualDone).toEqual([])
+
+    // 잘못된 날짜로는 시작되지 않는다
+    actions.startProgram('내일')
+    expect(getState().settings.program).toBeNull()
+
+    actions.startProgram('2026-12-03')
+    actions.setProgramTaskDone('pick-signs', true)
+    await flushStore()
+    __resetStoreForTests()
+    await initStore()
+    expect(getState().settings.program).toEqual({ startDate: '2026-12-03', manualDone: ['pick-signs'] })
+
+    // 다시 시작하면 체크가 비워진다
+    actions.startProgram('2026-12-10')
+    expect(getState().settings.program).toEqual({ startDate: '2026-12-10', manualDone: [] })
+    actions.endProgram()
+    expect(getState().settings.program).toBeNull()
+  })
+
+  it('백업에 프로그램과 꿈 신호 찾기 상태가 함께 담긴다', async () => {
+    actions.startProgram('2026-12-01')
+    actions.ignoreSign('바다')
+    actions.markSignCandidatesSeen(['학교'])
+    const json = exportJson()
+    __resetStoreForTests()
+    localStorage.clear()
+    await initStore()
+    expect(parseBackup(json).ok).toBe(true)
+    expect((await importBackup(json)).ok).toBe(true)
+    expect(getState().settings).toMatchObject({
+      program: { startDate: '2026-12-01', manualDone: [] },
+      ignoredSigns: ['바다'],
+      seenSignCandidates: ['학교'],
+    })
   })
 })
 

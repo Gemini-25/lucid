@@ -4,6 +4,8 @@ import { isDateKey, todayKey } from '../../lib/dates'
 import { countByLabel } from '../../lib/stats'
 import {
   MOODS,
+  MY_SIGNS_MAX,
+  SIGN_MAX_LEN,
   TECHNIQUE_KEYS,
   type AppData,
   type DreamEntry,
@@ -20,10 +22,9 @@ export type DreamForm = DreamInput
 export const TITLE_MAX = 80
 export const CONTENT_MAX = 20000
 export const TAG_MAX_LEN = 20
-export const SIGN_MAX_LEN = 30
+export { MY_SIGNS_MAX, SIGN_MAX_LEN }
 export const TAGS_MAX = 20
 export const SIGNS_MAX = 20
-export const MY_SIGNS_MAX = 30
 
 export const UNTITLED = '제목 없는 꿈'
 

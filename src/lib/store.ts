@@ -18,6 +18,7 @@ import {
   sanitizeSettings,
 } from './sanitize'
 import { MINUTE, buildSleepSchedule } from './schedule'
+import { IGNORED_SIGNS_MAX, MY_SIGNS_MAX, SEEN_SIGN_CANDIDATES_MAX, SIGN_MAX_LEN } from './types'
 import { clearViewMemory } from './viewMemory'
 import type {
   AppData,
@@ -132,6 +133,54 @@ export const actions = {
   updateSettings(patch: Partial<Settings>): void {
     const settings = sanitizeSettings({ ...state.settings, ...patch })
     commit({ ...state, settings }, ['settings'])
+  },
+
+  /** 내 꿈 신호에 하나 추가. 이미 있으면 true(할 일 없음), 가득 찼거나 빈 글이면 false */
+  addMySign(sign: string): boolean {
+    const label = sign.trim().slice(0, SIGN_MAX_LEN)
+    if (!label) return false
+    const current = state.settings.mySigns
+    if (current.includes(label)) return true
+    if (current.length >= MY_SIGNS_MAX) return false
+    actions.updateSettings({ mySigns: [...current, label] })
+    return true
+  },
+
+  /** '꿈 신호 찾기' 후보를 "관심 없음" 으로 넘깁니다. 다시 제안하지 않아요. */
+  ignoreSign(stem: string): void {
+    const label = stem.trim().slice(0, SIGN_MAX_LEN)
+    if (!label || state.settings.ignoredSigns.includes(label)) return
+    actions.updateSettings({ ignoredSigns: [...state.settings.ignoredSigns, label].slice(-IGNORED_SIGNS_MAX) })
+  },
+
+  /** '꿈 신호 찾기' 화면에서 본 후보를 기억합니다. (홈의 "새로 찾았어요" 안내를 다시 띄우지 않기 위함) */
+  markSignCandidatesSeen(stems: readonly string[]): void {
+    const seen = state.settings.seenSignCandidates
+    const fresh = stems.map((s) => s.trim().slice(0, SIGN_MAX_LEN)).filter((s) => s && !seen.includes(s))
+    if (fresh.length === 0) return
+    const unique = fresh.filter((s, i) => fresh.indexOf(s) === i)
+    actions.updateSettings({ seenSignCandidates: [...seen, ...unique].slice(-SEEN_SIGN_CANDIDATES_MAX) })
+  },
+
+  /** 2주 훈련 프로그램 시작 (이미 진행 중이면 새로 시작). startDate 는 1일차의 'YYYY-MM-DD' */
+  startProgram(startDate: string): void {
+    actions.updateSettings({ program: { startDate, manualDone: [] } })
+  },
+
+  /** 프로그램 그만두기 / 마친 뒤 닫기 */
+  endProgram(): void {
+    if (state.settings.program === null) return
+    actions.updateSettings({ program: null })
+  },
+
+  /** 직접 체크하는 과제의 완료 표시를 켜거나 끕니다. */
+  setProgramTaskDone(taskId: string, done: boolean): void {
+    const program = state.settings.program
+    if (!program) return
+    const has = program.manualDone.includes(taskId)
+    if (has === done) return
+    const manualDone = done ? [...program.manualDone, taskId] : program.manualDone.filter((id) => id !== taskId)
+    actions.updateSettings({ program: { ...program, manualDone } })
   },
 
   updatePlan(patch: Partial<SleepPlan>): void {

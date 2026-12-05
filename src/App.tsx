@@ -14,6 +14,8 @@ import {
   RealityCheckScreen,
   SsildScreen,
 } from './features/practice/PracticeScreen'
+import { ProgramScreen } from './features/program/ProgramScreen'
+import { SignFinderScreen } from './features/signs/SignFinderScreen'
 import { MorningScreen, SleepActiveScreen, SleepScreen, WbtbScreen } from './features/sleep/SleepScreen'
 import { playCue, playSound } from './lib/audio'
 import { onNotificationAction, onNotificationReceived, type NotifKind } from './lib/notifications'
@@ -128,6 +130,7 @@ function Shell() {
         <Route path="/practice/mild" element={<MildScreen />} />
         <Route path="/practice/ssild" element={<SsildScreen />} />
         <Route path="/practice/cue-training" element={<CueTrainingScreen />} />
+        <Route path="/practice/program" element={<ProgramScreen />} />
         <Route path="/sleep" element={<SleepScreen />} />
         <Route path="/sleep/active" element={<SleepActiveScreen />} />
         <Route path="/sleep/wbtb" element={<WbtbScreen />} />
@@ -135,6 +138,7 @@ function Shell() {
         <Route path="/more" element={<MoreScreen />} />
         <Route path="/more/stats" element={<StatsScreen />} />
         <Route path="/more/settings" element={<SettingsScreen />} />
+        <Route path="/more/signs" element={<SignFinderScreen />} />
         <Route path="/more/guide" element={<GuideScreen />} />
         <Route path="/more/guide/:id" element={<GuideDetailScreen />} />
         <Route path="/onboarding" element={<OnboardingScreen />} />

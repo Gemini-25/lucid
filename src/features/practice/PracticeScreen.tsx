@@ -11,6 +11,7 @@ import { formatRelativeDate, toDateKey } from '../../lib/dates'
 import { realityChecksOn } from '../../lib/stats'
 import { useStore } from '../../lib/store'
 import { PRACTICE_LABEL, type PracticeLog, type PracticeType } from '../../lib/types'
+import { ProgramEntryCard } from '../program/ProgramEntryCard'
 import './practice.css'
 
 export { CueTrainingScreen } from './CueTrainingScreen'
@@ -126,6 +127,8 @@ export function PracticeScreen() {
               : `목표까지 ${target - today}번 남았어요.`}
         </div>
       </Card>
+
+      <ProgramEntryCard />
 
       <SectionTitle>훈련 고르기</SectionTitle>
 

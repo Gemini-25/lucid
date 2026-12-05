@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { IconBook, IconChart, IconChevron, IconSettings, IconShield } from '../../components/icons'
+import { IconBook, IconChart, IconChevron, IconSearch, IconSettings, IconShield } from '../../components/icons'
 import { Card, Screen } from '../../components/ui'
 import './more.css'
 
@@ -16,6 +16,13 @@ const ROWS = [
     title: '통계',
     description: '꿈 기록과 자각몽, 훈련 흐름을 한눈에 봐요',
     Icon: IconChart,
+  },
+  {
+    to: '/more/signs',
+    testId: 'more-signs',
+    title: '꿈 신호 찾기',
+    description: '일기에 되풀이되는 낱말을 찾아 꿈 신호 후보로 보여 줘요',
+    Icon: IconSearch,
   },
   {
     to: '/more/guide',

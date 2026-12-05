@@ -6,8 +6,12 @@ import { isDateKey, isHHMM, minutesOfDay, toDateKey } from './dates'
 import {
   DEFAULT_PLAN,
   DEFAULT_SETTINGS,
+  IGNORED_SIGNS_MAX,
   LIMITS,
   MOODS,
+  MY_SIGNS_MAX,
+  SEEN_SIGN_CANDIDATES_MAX,
+  SIGN_MAX_LEN,
   TECHNIQUE_KEYS,
   type AppData,
   type CueVolume,
@@ -15,6 +19,7 @@ import {
   type Mood,
   type PracticeLog,
   type PracticeType,
+  type ProgramState,
   type Settings,
   type SleepPlan,
   type SleepSession,
@@ -111,6 +116,12 @@ export function sanitizePlan(raw: unknown): SleepPlan {
   }
 }
 
+/** 프로그램 상태. 시작 날짜가 올바르지 않으면 '진행 중인 프로그램 없음'(null) 으로 봅니다. */
+export function sanitizeProgram(raw: unknown): ProgramState | null {
+  if (!isObj(raw) || !isDateKey(raw.startDate)) return null
+  return { startDate: raw.startDate, manualDone: cleanList(raw.manualDone, 60, 40) }
+}
+
 export function sanitizeSettings(raw: unknown): Settings {
   const o = isObj(raw) ? raw : {}
   const d = DEFAULT_SETTINGS
@@ -132,7 +143,11 @@ export function sanitizeSettings(raw: unknown): Settings {
     plan: sanitizePlan(o.plan),
     haptics: bool(o.haptics, d.haptics),
     mildPhrase: str(o.mildPhrase, 120).trim(),
-    mySigns: cleanList(o.mySigns, 30, 30),
+    mySigns: cleanList(o.mySigns, MY_SIGNS_MAX, SIGN_MAX_LEN),
+    program: sanitizeProgram(o.program),
+    // 오래된 것부터 버리도록, 새로 넣을 때는 뒤에 붙이고 넘치면 앞을 자릅니다 (store 의 액션 참고).
+    ignoredSigns: cleanList(o.ignoredSigns, IGNORED_SIGNS_MAX, SIGN_MAX_LEN),
+    seenSignCandidates: cleanList(o.seenSignCandidates, SEEN_SIGN_CANDIDATES_MAX, SIGN_MAX_LEN),
   }
 }
 

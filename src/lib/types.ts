@@ -129,6 +129,17 @@ export interface SleepSession {
   techniques: TechniqueKey[]
 }
 
+/** 2주 훈련 프로그램 진행 상태 (과제 내용과 완료 계산은 lib/program.ts) */
+export interface ProgramState {
+  /** 1일차의 로컬 날짜 'YYYY-MM-DD' */
+  startDate: string
+  /** 직접 체크하는 과제 중 완료한 것의 id */
+  manualDone: string[]
+}
+
+/** 프로그램 길이(일) */
+export const PROGRAM_DAYS = 14
+
 export interface Settings {
   onboarded: boolean
   /** 현실 확인 알림 */
@@ -148,6 +159,12 @@ export interface Settings {
   mildPhrase: string
   /** 내가 자주 꾸는 꿈 신호 */
   mySigns: string[]
+  /** 진행 중이거나 막 끝난 2주 훈련 프로그램 (없으면 null) */
+  program: ProgramState | null
+  /** '꿈 신호 찾기' 에서 "관심 없음" 으로 넘긴 후보 (다시 제안하지 않음) */
+  ignoredSigns: string[]
+  /** '꿈 신호 찾기' 화면에서 이미 본 후보 (홈에서 "새로 찾았어요" 를 다시 띄우지 않기 위함) */
+  seenSignCandidates: string[]
 }
 
 export interface AppData {
@@ -184,7 +201,16 @@ export const DEFAULT_SETTINGS: Settings = {
   haptics: true,
   mildPhrase: '',
   mySigns: [],
+  program: null,
+  ignoredSigns: [],
+  seenSignCandidates: [],
 }
+
+/** 목록 길이 한도 */
+export const MY_SIGNS_MAX = 30
+export const SIGN_MAX_LEN = 30
+export const IGNORED_SIGNS_MAX = 200
+export const SEEN_SIGN_CANDIDATES_MAX = 300
 
 /** 계획 값 허용 범위 (UI 스테퍼와 sanitize 가 함께 사용) */
 export const LIMITS = {
