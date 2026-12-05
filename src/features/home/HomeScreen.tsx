@@ -14,7 +14,7 @@ import {
 import { Badge, Button, Card, EmptyState, Screen, SectionTitle, Stat, toast, useNow } from '../../components/ui'
 import { addDays, formatDate, formatRelativeDate, formatTime, fromDateKey, toDateKey } from '../../lib/dates'
 import { getNotificationPermission, requestNotificationPermission } from '../../lib/notifications'
-import { programPhase } from '../../lib/program'
+import { programPhase, programToday } from '../../lib/program'
 import { computeStats } from '../../lib/stats'
 import { useStore } from '../../lib/store'
 import { resyncAll } from '../../lib/sync'
@@ -82,7 +82,7 @@ export function HomeScreen() {
 
   const rcTarget = settings.rcPerDay
   // 2주 프로그램을 하는 동안에는 '오늘의 루틴' 대신 프로그램의 오늘 할 일을 보여 줍니다. (같은 내용이 두 번 나오지 않게)
-  const programActive = settings.program !== null && programPhase(settings.program, today) === 'active'
+  const programActive = settings.program !== null && programPhase(settings.program, programToday(now)) === 'active'
   const rcDone = stats.rcToday >= rcTarget
 
   /* ---------------------------- 알림 권한 배너 ---------------------------- */
