@@ -1,5 +1,5 @@
 /** 통계 계산 (순수 함수) */
-import { addDays, startOfDay, toDateKey, todayKey } from './dates'
+import { activityDayRange, addDays, startOfDay, toDateKey, todayKey } from './dates'
 import {
   TECHNIQUE_KEYS,
   type AppData,
@@ -45,7 +45,10 @@ export interface Stats {
   avgVividness: number | null
   firstLucidDate: string | null
   lastLucidDate: string | null
-  /** 오늘 한 현실 확인 횟수 */
+  /**
+   * 오늘(달력 날짜) 한 현실 확인 횟수. 통계 화면에서 씁니다.
+   * 홈·훈련 탭의 '오늘' 횟수는 새벽 4시에 바뀌는 하루로 세므로 realityChecksOn(practice, activityDayKey(now)) 를 쓰세요.
+   */
   rcToday: number
   /** 최근 7일(오늘 포함) 하루 평균 현실 확인 횟수 */
   rcDailyAvg7: number
@@ -91,10 +94,14 @@ export function countByLabel(lists: string[][], limit = 8): CountItem[] {
     .slice(0, limit)
 }
 
-/** 특정 날짜(로컬)의 현실 확인 횟수 */
-export function realityChecksOn(practice: PracticeLog[], dayKey: string): number {
+/**
+ * 앱의 하루(dayKey 날짜의 새벽 4시 ~ 다음 날 새벽 4시, dates.ts 의 activityDayKey) 동안 한 현실 확인 횟수.
+ * '오늘' 횟수는 activityDayKey(now) 를 넘기세요. 홈, 훈련 탭, 현실 확인 완료 화면, 2주 프로그램이 같은 하루로 셉니다.
+ */
+export function realityChecksOn(practice: readonly PracticeLog[], dayKey: string): number {
+  const { start, end } = activityDayRange(dayKey)
   let n = 0
-  for (const p of practice) if (p.type === 'reality-check' && toDateKey(p.at) === dayKey) n++
+  for (const p of practice) if (p.type === 'reality-check' && p.at >= start && p.at < end) n++
   return n
 }
 
@@ -144,11 +151,13 @@ export function computeStats(data: AppData, now: Date = new Date()): Stats {
     'cue-training': 0,
   }
   let rc7 = 0
+  let rcToday = 0
   for (const p of practice) {
     practiceCounts[p.type]++
     if (p.type === 'reality-check') {
       const k = toDateKey(p.at)
       if (k >= key7 && k <= today) rc7++
+      if (k === today) rcToday++
     }
   }
 
@@ -171,7 +180,7 @@ export function computeStats(data: AppData, now: Date = new Date()): Stats {
     avgVividness: vivid.length ? vivid.reduce((a, b) => a + b, 0) / vivid.length : null,
     firstLucidDate: lucidDates[0] ?? null,
     lastLucidDate: lucidDates[lucidDates.length - 1] ?? null,
-    rcToday: realityChecksOn(practice, today),
+    rcToday,
     rcDailyAvg7: rc7 / 7,
     practiceCounts,
     topSigns: countByLabel(dreams.map((d) => d.dreamSigns)),

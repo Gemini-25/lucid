@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultData } from './sanitize'
-import { computeStats, countByLabel, journalStreak, weeklyStats } from './stats'
+import { computeStats, countByLabel, journalStreak, realityChecksOn, weeklyStats } from './stats'
 import type { DreamEntry, PracticeLog } from './types'
 
 function dream(date: string, patch: Partial<DreamEntry> = {}): DreamEntry {
@@ -96,5 +96,35 @@ describe('computeStats', () => {
     const w = weeklyStats([dream('2026-12-04', { lucid: true }), dream('2026-11-30')], now)
     expect(w).toHaveLength(8)
     expect(w[7]).toEqual({ weekStart: '2026-11-30', total: 2, lucid: 1 })
+  })
+})
+
+describe('realityChecksOn', () => {
+  const p = (at: Date, type: PracticeLog['type'] = 'reality-check'): PracticeLog => ({
+    id: String(Math.random()),
+    at: at.getTime(),
+    type,
+    durationSec: 10,
+  })
+
+  it('그날 새벽 4시부터 다음 날 새벽 4시 전까지의 현실 확인만 센다', () => {
+    const practice = [
+      p(new Date(2026, 11, 4, 3, 59, 59, 999)), // 3일 몫
+      p(new Date(2026, 11, 4, 4, 0)),
+      p(new Date(2026, 11, 4, 23, 0)),
+      p(new Date(2026, 11, 5, 0, 10)), // 자정을 넘겼지만 4일 몫
+      p(new Date(2026, 11, 5, 4, 0)), // 5일 몫
+      p(new Date(2026, 11, 4, 12, 0), 'mild'),
+    ]
+    expect(realityChecksOn(practice, '2026-12-03')).toBe(1)
+    expect(realityChecksOn(practice, '2026-12-04')).toBe(3)
+    expect(realityChecksOn(practice, '2026-12-05')).toBe(1)
+    expect(realityChecksOn([], '2026-12-04')).toBe(0)
+  })
+
+  it('통계의 오늘 횟수(rcToday)는 달력 날짜 그대로다', () => {
+    const data = defaultData()
+    data.practice = [p(new Date(2026, 11, 4, 0, 30)), p(new Date(2026, 11, 4, 9)), p(new Date(2026, 11, 3, 23))]
+    expect(computeStats(data, new Date(2026, 11, 4, 12)).rcToday).toBe(2)
   })
 })

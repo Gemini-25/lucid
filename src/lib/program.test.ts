@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   GOAL_TITLE,
   PROGRAM_EVIDENCE,
@@ -7,7 +7,9 @@ import {
   PROGRAM_WBTB_SAFETY,
   TASK_TITLE,
   dayCellLabel,
+  homeUpcomingText,
   summaryLine,
+  upcomingTitle,
   weekEffortText,
 } from '../content/program'
 import { FAQ, SAFETY_NOTES, TECHNIQUES } from '../content/techniques'
@@ -38,6 +40,7 @@ import {
   type DreamEntry,
   type PracticeLog,
   type PracticeType,
+  type ProgramRcTarget,
   type ProgramState,
   type Settings,
   type SleepSession,
@@ -95,6 +98,11 @@ function session(id: string, startedAt: number, woke: boolean, ended = true): Sl
   }
 }
 
+/** 프로그램 상태. 현실 확인 목표 기록(rcTargets)은 따로 주지 않으면 비워 둡니다 (예전 데이터처럼 지금 설정을 따라요). */
+function prog(startDate: string, manualDone: string[] = [], rcTargets: ProgramRcTarget[] = []): ProgramState {
+  return { startDate, manualDone, rcTargets }
+}
+
 function makeData(
   patch: Partial<Omit<AppData, 'settings'>> & { settings?: Partial<Settings>; program?: ProgramState | null } = {},
 ): AppData {
@@ -106,7 +114,7 @@ function makeData(
     settings: {
       ...base.settings,
       onboarded: true,
-      program: program === undefined ? { startDate: START, manualDone: [] } : program,
+      program: program === undefined ? prog(START) : program,
       ...settings,
     },
   }
@@ -161,7 +169,7 @@ describe('프로그램의 하루 (새벽 4시 경계)', () => {
   })
 
   it('일차와 단계: 시작 전 · 1~14일차 · 끝난 뒤', () => {
-    const program: ProgramState = { startDate: START, manualDone: [] }
+    const program: ProgramState = prog(START)
     const cases: Array<[number, number, 'upcoming' | 'active' | 'finished']> = [
       [dec(1, 3, 59, 59, 999), 0, 'upcoming'],
       [dec(1, 4, 0, 0, 0), 1, 'active'],
@@ -188,8 +196,8 @@ describe('buildProgramView: 기본', () => {
   it('프로그램이 없거나 값이 올바르지 않으면 null', () => {
     expect(buildProgramView(defaultData(), dec(5))).toBeNull()
     expect(buildProgramView(makeData({ program: null }), dec(5))).toBeNull()
-    expect(buildProgramView(makeData({ program: { startDate: '내일', manualDone: [] } }), dec(5))).toBeNull()
-    expect(buildProgramView(makeData({ program: { startDate: '2026-02-30', manualDone: [] } }), dec(5))).toBeNull()
+    expect(buildProgramView(makeData({ program: prog('내일') }), dec(5))).toBeNull()
+    expect(buildProgramView(makeData({ program: prog('2026-02-30') }), dec(5))).toBeNull()
     expect(buildProgramView(makeData(), Number.NaN)).toBeNull()
     expect(buildProgramView(makeData(), Number.POSITIVE_INFINITY)).toBeNull()
   })
@@ -293,14 +301,14 @@ describe('buildProgramView: 단계와 주차 경계', () => {
   })
 
   it('아주 오래전에 시작했거나 먼 훗날 시작하는 프로그램도 안전하다', () => {
-    const old = viewOf(makeData({ program: { startDate: '2020-01-01', manualDone: [] } }), dec(5))
+    const old = viewOf(makeData({ program: prog('2020-01-01') }), dec(5))
     expect(old.phase).toBe('finished')
     expect(old.day).toBe(14)
     expect(old.endDate).toBe('2020-01-14')
     expect(old.daysSinceEnd).toBeGreaterThan(2000)
     expect(old.days.every((c) => c.state === 'past' && c.tasksDone === 0)).toBe(true)
 
-    const far = viewOf(makeData({ program: { startDate: '2031-03-01', manualDone: [] } }), dec(5))
+    const far = viewOf(makeData({ program: prog('2031-03-01') }), dec(5))
     expect(far.phase).toBe('upcoming')
     expect(far.daysUntilStart).toBeGreaterThan(1000)
     expect(far.tasks).toEqual([])
@@ -453,9 +461,9 @@ describe('buildProgramView: 주간 목표', () => {
     const now = dec(2)
     expect(goal(viewOf(makeData(), now), 'w1-read-mild').done).toBe(false)
     expect(
-      goal(viewOf(makeData({ program: { startDate: START, manualDone: ['다른-과제'] } }), now), 'w1-read-mild').done,
+      goal(viewOf(makeData({ program: prog(START, ['다른-과제']) }), now), 'w1-read-mild').done,
     ).toBe(false)
-    const checked = viewOf(makeData({ program: { startDate: START, manualDone: ['w1-read-mild'] } }), now)
+    const checked = viewOf(makeData({ program: prog(START, ['w1-read-mild']) }), now)
     expect(goal(checked, 'w1-read-mild')).toMatchObject({ done: true, manual: true })
     // 직접 체크는 다른 목표에 영향을 주지 않아요.
     expect(checked.goals.filter((g) => g.done).map((g) => g.id)).toEqual(['w1-read-mild'])
@@ -513,13 +521,14 @@ describe('buildProgramView: 14일 칸과 요약', () => {
     settings: { rcPerDay: 1 },
     dreams: [
       dream('2026-11-30'), // 시작 전
-      dream('2026-12-01', true),
+      dream('2026-12-01', true), // 1일차 아침: 첫 밤 전이라 요약의 꿈 수에는 들지 않아요 (꿈을 기록한 날로는 셉니다)
       dream('2026-12-01'),
       dream('2026-12-03'),
       dream('2026-12-07', true),
       dream('2026-12-08'),
       dream('2026-12-14', true),
-      dream('2026-12-15', true), // 끝난 뒤
+      dream('2026-12-15', true), // 14일차 밤 다음 날 아침: 2주차 꿈으로 셉니다
+      dream('2026-12-16', true), // 끝난 뒤
     ],
     practice: [log('reality-check', dec(2, 12)), log('reality-check', dec(9, 12)), log('mild', dec(9, 22))],
   })
@@ -538,7 +547,8 @@ describe('buildProgramView: 14일 칸과 요약', () => {
     expect(view.days.map((c) => c.day)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1))
     // 아직 오지 않은 날(7일 등)의 기록은 미리 세지 않습니다.
     expect(view.days.map((c) => c.tasksDone)).toEqual([1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-    expect(view.weeks[0]).toMatchObject({ dreams: 3, lucidDreams: 1, journalDays: 2, tasksDone: 3, tasksTotal: 14 })
+    // 요약의 꿈은 밤 다음 날 아침(2일차~)의 것만, 아직 오지 않은 아침은 빼고 셉니다: 12월 3일 한 편
+    expect(view.weeks[0]).toMatchObject({ dreams: 1, lucidDreams: 0, journalDays: 2, tasksDone: 3, tasksTotal: 14 })
     expect(view.weeks[1]).toMatchObject({ dreams: 0, lucidDreams: 0, journalDays: 0, tasksDone: 0, tasksTotal: 21 })
   })
 
@@ -550,8 +560,11 @@ describe('buildProgramView: 14일 칸과 요약', () => {
       week: 1,
       startDate: '2026-12-01',
       endDate: '2026-12-07',
-      dreams: 4,
-      lucidDreams: 2,
+      // 12월 2일 ~ 8일 아침: 3일, 7일(자각몽), 8일
+      dreams: 3,
+      lucidDreams: 1,
+      dreamsFrom: '2026-12-02',
+      dreamsTo: '2026-12-08',
       journalDays: 3,
       tasksDone: 4,
       tasksTotal: 14,
@@ -560,14 +573,194 @@ describe('buildProgramView: 14일 칸과 요약', () => {
       week: 2,
       startDate: '2026-12-08',
       endDate: '2026-12-14',
+      // 12월 9일 ~ 15일 아침: 14일(자각몽), 15일(자각몽)
       dreams: 2,
-      lucidDreams: 1,
+      lucidDreams: 2,
+      dreamsFrom: '2026-12-09',
+      dreamsTo: '2026-12-15',
       journalDays: 2,
       tasksDone: 4,
       tasksTotal: 21,
     })
-    expect(summaryLine(view.weeks)).toBe('1주차: 꿈 4편 · 자각몽 2회 / 2주차: 꿈 2편 · 자각몽 1회')
+    expect(summaryLine(view.weeks)).toBe('1주차: 꿈 3편 · 자각몽 1회 / 2주차: 꿈 2편 · 자각몽 2회')
     expect(weekEffortText(view.weeks[0], 7)).toBe('꿈을 기록한 날 3/7일 · 마친 할 일 4/14개')
+  })
+})
+
+describe('buildProgramView: 현실 확인 목표가 바뀐 경우', () => {
+  /** 1~7일차: 날마다 꿈을 기록하고 현실 확인을 세 번(10시 · 14시 · 18시) 했어요. */
+  const weekOne = {
+    dreams: Array.from({ length: 7 }, (_, i) => dream(`2026-12-0${i + 1}`)),
+    practice: Array.from({ length: 7 }, (_, i) => [10, 14, 18].map((h) => log('reality-check', dec(i + 1, h)))).flat(),
+  }
+
+  it('9일차에 목표를 올려도 지난 날은 그날의 목표로 판단한다', () => {
+    const program = prog(START, [], [
+      { from: START, target: 3 },
+      { from: '2026-12-09', target: 8 },
+    ])
+    const view = viewOf(makeData({ ...weekOne, program, settings: { rcPerDay: 8 } }), dec(9, 12))
+    expect(view.days.slice(0, 7).map((c) => c.tasksDone)).toEqual([2, 2, 2, 2, 2, 2, 2])
+    expect(weekEffortText(view.weeks[0], 7)).toBe('꿈을 기록한 날 7/7일 · 마친 할 일 14/14개')
+    // 오늘은 바뀐 설정을 따릅니다.
+    expect(task(view, 'rc').progress).toEqual({ current: 0, target: 8 })
+  })
+
+  it('목표를 낮춰도 지난 날이 부풀지 않는다', () => {
+    const practice = Array.from({ length: 7 }, (_, i) => log('reality-check', dec(i + 1, 10)))
+    const program = prog(START, [], [
+      { from: START, target: 3 },
+      { from: '2026-12-09', target: 1 },
+    ])
+    const view = viewOf(makeData({ dreams: weekOne.dreams, practice, program, settings: { rcPerDay: 1 } }), dec(9, 12))
+    expect(view.days.slice(0, 7).map((c) => c.tasksDone)).toEqual([1, 1, 1, 1, 1, 1, 1])
+    expect(view.weeks[0].tasksDone).toBe(7)
+  })
+
+  it('목표 기록이 없거나(예전 데이터) 그날보다 늦게 시작하면 지금 설정을 쓴다', () => {
+    const old = viewOf(makeData({ ...weekOne, settings: { rcPerDay: 3 } }), dec(9, 12))
+    expect(old.days.slice(0, 7).map((c) => c.tasksDone)).toEqual([2, 2, 2, 2, 2, 2, 2])
+    // 5일차부터의 기록만 있으면 1~4일차는 지금 설정(8회)으로 봅니다. 순서가 뒤섞여 있어도 날짜로 고릅니다.
+    const program = prog(START, [], [
+      { from: '2026-12-08', target: 8 },
+      { from: '2026-12-05', target: 3 },
+    ])
+    const view = viewOf(makeData({ ...weekOne, program, settings: { rcPerDay: 8 } }), dec(9, 12))
+    expect(view.days.slice(0, 7).map((c) => c.tasksDone)).toEqual([1, 1, 1, 1, 2, 2, 2])
+  })
+
+  it('오늘과 앞으로의 날은 언제나 지금 설정을 따른다 (현실 확인 화면의 목표와 같게)', () => {
+    const program = prog(START, [], [{ from: START, target: 3 }])
+    const view = viewOf(makeData({ program, settings: { rcPerDay: 5 } }), dec(3, 12))
+    expect(task(view, 'rc').progress).toEqual({ current: 0, target: 5 })
+    expect(viewOf(makeData({ program, settings: { rcPerDay: 5 } }), at(2026, 11, 30, 12)).tasks).toEqual([])
+  })
+
+  it('설정 화면에서 목표를 바꾸면 그날부터 새 목표를 쓴다 (저장소와 함께)', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      __resetStoreForTests()
+      vi.setSystemTime(dec(1, 9))
+      actions.updateSettings({ rcPerDay: 3 })
+      actions.startProgram(START)
+      __resetStoreForTests({ ...getState(), dreams: weekOne.dreams, practice: weekOne.practice })
+      vi.setSystemTime(dec(9, 12))
+      actions.updateSettings({ rcPerDay: 8 })
+      const view = viewOf(getState(), dec(9, 12))
+      expect(view.days.slice(0, 7).map((c) => c.tasksDone)).toEqual([2, 2, 2, 2, 2, 2, 2])
+      expect(task(view, 'rc').progress).toEqual({ current: 0, target: 8 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('buildProgramView: 요약의 꿈은 밤 다음 날 아침의 기록', () => {
+  it('마지막 밤 다음 날 아침의 자각몽도 2주차 요약에 든다', () => {
+    const data = makeData({
+      dreams: [dream('2026-12-01'), dream('2026-12-15', true)],
+      practice: [log('mild', dec(14, 23))],
+    })
+    for (const now of [dec(15, 9), dec(20, 9)]) {
+      const view = viewOf(data, now)
+      expect(view.phase).toBe('finished')
+      expect(view.days[13].tasksDone).toBe(1)
+      expect(summaryLine(view.weeks)).toBe('1주차: 꿈 0편 · 자각몽 0회 / 2주차: 꿈 1편 · 자각몽 1회')
+      // 1일차 아침의 꿈(첫 밤 전)은 꿈 수에 들지 않지만, 꿈을 기록한 날로는 셉니다.
+      expect(view.weeks[0].journalDays).toBe(1)
+    }
+  })
+
+  it('1주차는 2~8일차, 2주차는 9~15일차 날짜의 꿈을 센다', () => {
+    const data = makeData({
+      dreams: [dream('2026-12-01'), dream('2026-12-02'), dream('2026-12-08', true), dream('2026-12-09'), dream('2026-12-16')],
+    })
+    const view = viewOf(data, dec(20))
+    expect(view.weeks.map((w) => [w.dreamsFrom, w.dreamsTo, w.dreams, w.lucidDreams])).toEqual([
+      ['2026-12-02', '2026-12-08', 2, 1],
+      ['2026-12-09', '2026-12-15', 1, 0],
+    ])
+    // 꿈을 기록한 날은 그대로 그 주의 날(1~7일차, 8~14일차)로 셉니다.
+    expect(view.weeks.map((w) => w.journalDays)).toEqual([2, 2])
+  })
+})
+
+describe('buildProgramView: MILD 는 그 밤의 몫', () => {
+  /** 9일차(12월 9일) 밤 11시에 시작한 수면. WBTB 로 10일 새벽 4시 20분에 깼어요. */
+  const night9 = (ended = true): SleepSession => ({
+    ...session('night-9', dec(9, 23), true, ended),
+    wbtbAt: dec(10, 4, 20),
+    wbtbWokeAt: dec(10, 4, 20),
+  })
+
+  it('수면 모드를 켜 둔 채 새벽 4시가 지나 깨서 한 MILD 는 전날 밤 몫이다', () => {
+    const data = makeData({ sessions: [night9()], practice: [log('mild', dec(10, 4, 30))] })
+    const view = viewOf(data, dec(10, 5))
+    expect(view.day).toBe(10)
+    expect(view.days[8].tasksDone).toBe(1)
+    expect(task(view, 'mild').done).toBe(false)
+    // 아직 끝내지 않은 수면이어도 같아요.
+    const active = makeData({ activeSession: night9(false), practice: [log('mild', dec(10, 4, 30))] })
+    expect(viewOf(active, dec(10, 5)).days[8].tasksDone).toBe(1)
+    expect(task(viewOf(active, dec(10, 5)), 'mild').done).toBe(false)
+  })
+
+  it('수면 밖에서 한 MILD 는 새벽 4시 규칙을 그대로 따른다', () => {
+    // 수면을 끝낸 뒤(오전 6시)에 한 MILD, 낮에 한 MILD 는 그날 몫이에요.
+    const ended = { ...night9(), endedAt: dec(10, 5, 30) }
+    for (const time of [dec(10, 6), dec(10, 10), dec(10, 13)]) {
+      const view = viewOf(makeData({ sessions: [ended], practice: [log('mild', time)] }), dec(10, 22))
+      expect(task(view, 'mild').done).toBe(true)
+      expect(view.days[8].tasksDone).toBe(0)
+    }
+    // 같은 날 밤에 시작한 수면 안의 MILD (자정 전) 도 그날 몫이에요.
+    const view = viewOf(makeData({ sessions: [night9()], practice: [log('mild', dec(9, 23, 30))] }), dec(9, 23, 45))
+    expect(task(view, 'mild').done).toBe(true)
+  })
+
+  it('끝내지 않고 둔 수면이라도 다음 날 낮 12시부터의 MILD 는 그날 몫이다', () => {
+    const data = makeData({ activeSession: night9(false), practice: [log('mild', dec(10, 12, 0))] })
+    const view = viewOf(data, dec(10, 13))
+    expect(task(view, 'mild').done).toBe(true)
+    expect(view.days[8].tasksDone).toBe(0)
+  })
+
+  it('14일차 밤의 MILD 는 15일 새벽 4시가 지나도 14일차 몫이다 (낮 12시 전까지)', () => {
+    const night14 = { ...session('night-14', dec(14, 23), true, false), wbtbWokeAt: dec(15, 4, 20) }
+    const counted = viewOf(makeData({ activeSession: night14, practice: [log('mild', dec(15, 4, 30))] }), dec(15, 5))
+    expect(counted.phase).toBe('finished')
+    expect(counted.days[13].tasksDone).toBe(1)
+    expect(counted.weeks[1].tasksDone).toBe(1)
+    const late = viewOf(makeData({ activeSession: night14, practice: [log('mild', dec(15, 12, 0))] }), dec(15, 13))
+    expect(late.days[13].tasksDone).toBe(0)
+    // 수면 밖이면 15일 새벽의 MILD 는 프로그램 밖이에요.
+    const outside = viewOf(makeData({ practice: [log('mild', dec(15, 4, 30))] }), dec(15, 5))
+    expect(outside.days[13].tasksDone).toBe(0)
+  })
+})
+
+describe('buildProgramView: WBTB 는 밤마다 한 번', () => {
+  it('한 밤에 수면을 두 번 시작해 두 번 깼어도 한 밤으로 센다', () => {
+    const a: SleepSession = { ...session('a', dec(9, 22), true), wbtbWokeAt: dec(10, 1), endedAt: dec(10, 1, 5) }
+    const b: SleepSession = { ...session('b', dec(10, 1, 10), true, false), wbtbWokeAt: dec(10, 4, 10) }
+    const view = viewOf(makeData({ sessions: [a], activeSession: b }), dec(10, 4, 15))
+    expect(goal(view, 'w2-wbtb')).toMatchObject({ done: false, progress: { current: 1, target: 2 } })
+    expect(goal(view, 'w2-wbtb').detail).toBe('1/2밤 · 선택 목표예요. 건너뛰어도 괜찮아요')
+  })
+})
+
+describe('buildProgramView: 시작 날짜의 새벽', () => {
+  it('자정~새벽 4시에 달력으로는 이미 시작 날짜면 알려 준다', () => {
+    const data = makeData({ program: prog('2026-12-06') })
+    expect(viewOf(data, dec(5, 23, 59)).startsToday).toBe(false)
+    expect(viewOf(data, dec(6, 0, 30))).toMatchObject({ phase: 'upcoming', daysUntilStart: 1, startsToday: true })
+    expect(viewOf(data, dec(6, 3, 59, 59, 999)).startsToday).toBe(true)
+    expect(viewOf(data, dec(6, 4)).startsToday).toBe(false)
+    expect(viewOf(makeData({ program: prog('2026-12-07') }), dec(6, 0, 30)).startsToday).toBe(false)
+    expect(upcomingTitle(1, true)).toBe('새벽 4시에 시작해요')
+    expect(homeUpcomingText(1, true)).toBe('새벽 4시에 2주 프로그램이 시작돼요')
+    expect(upcomingTitle(1, false)).toBe('내일부터 시작해요')
+    expect(homeUpcomingText(3, false)).toBe('3일 뒤에 2주 프로그램이 시작돼요')
   })
 })
 
@@ -631,7 +824,12 @@ describe('시작 · 다시 시작', () => {
     expect(before.weeks[1].dreams).toBe(1)
 
     actions.startProgram(programStartOptions(now).today)
-    expect(getState().settings.program).toEqual({ startDate: '2026-12-11', manualDone: [] })
+    // 새로 시작하면 현실 확인 목표 기록도 그날의 설정 하나로 새로 시작해요.
+    expect(getState().settings.program).toEqual({
+      startDate: '2026-12-11',
+      manualDone: [],
+      rcTargets: [{ from: '2026-12-11', target: getState().settings.rcPerDay }],
+    })
     const after = viewOf(getState(), now)
     expect([after.phase, after.day, after.week]).toEqual(['active', 1, 1])
     // 내 꿈 신호는 설정에 그대로 있으므로 완료, 나머지는 새 프로그램 기간의 기록이 없으니 미완료
@@ -680,7 +878,7 @@ describe('서머타임이 있는 시간대', () => {
     expect(programToday(at(2026, 3, 8, 4, 30))).toBe('2026-03-08')
 
     const data = makeData({
-      program: { startDate: '2026-03-07', manualDone: [] },
+      program: prog('2026-03-07'),
       settings: { rcPerDay: 1 },
       practice: [log('reality-check', at(2026, 3, 8, 4, 30))],
     })
@@ -699,7 +897,7 @@ describe('서머타임이 있는 시간대', () => {
     expect(programToday(at(2026, 11, 1, 4, 0))).toBe('2026-11-01')
 
     const data = makeData({
-      program: { startDate: '2026-10-31', manualDone: [] },
+      program: prog('2026-10-31'),
       settings: { rcPerDay: 1 },
       practice: [log('reality-check', at(2026, 11, 1, 3, 30))],
     })

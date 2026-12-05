@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastHost } from '../../components/ui'
 import { DREAM_SIGN_CATEGORIES, MILD_PHRASE, REALITY_CHECKS, TECHNIQUES } from '../../content/techniques'
 import { cueGain } from '../../lib/audio'
-import { toDateKey, todayKey } from '../../lib/dates'
+import { activityDayKey, todayKey } from '../../lib/dates'
 import { setKeepAwake } from '../../lib/platform'
 import { __resetStoreForTests, actions, getState } from '../../lib/store'
 import { CueTrainingScreen, MildScreen, PracticeScreen, RealityCheckScreen, SsildScreen } from './PracticeScreen'
@@ -380,7 +380,8 @@ describe('RealityCheckScreen', () => {
     expect(logs.map((p) => p.type)).toEqual(['reality-check', 'reality-check'])
     // 두 번째 기록의 시간은 다시 시작한 뒤부터 잽니다.
     expect(logs[1].durationSec).toBeLessThan(30)
-    const today = logs.filter((p) => toDateKey(p.at) === todayKey()).length
+    // '오늘' 은 새벽 4시에 바뀌는 하루예요. (한 시간 사이에 새벽 4시를 넘기면 앞의 기록은 어제 몫)
+    const today = logs.filter((p) => activityDayKey(p.at) === activityDayKey(Date.now())).length
     expect(screen.getByTestId('rc-today-count')).toHaveTextContent(`${today} / ${getState().settings.rcPerDay}`)
   })
 
@@ -437,6 +438,50 @@ describe('RealityCheckScreen', () => {
     resumeAfter(3_600_000)
     expect(screen.getByTestId('rc-step-question')).toBeInTheDocument()
     expect(practiceLogs()).toHaveLength(1)
+  })
+
+  it("완료 화면의 '오늘' 횟수는 새벽 4시에 바뀌는 하루로 세요", async () => {
+    const user = fakeUser()
+    vi.setSystemTime(new Date(2026, 11, 5, 20, 0, 0))
+    const at = (h: number, m = 0) => new Date(2026, 11, 5, h, m).getTime()
+    // 12월 5일 새벽 0시 10분의 현실 확인은 4일 몫이에요. 오늘(5일)은 낮에 여섯 번 했어요.
+    const logs = [at(0, 10), at(9), at(10), at(11), at(12), at(13), at(14)].map((time, i) => ({
+      id: `rc-${i}`,
+      at: time,
+      type: 'reality-check' as const,
+      durationSec: 20,
+    }))
+    __resetStoreForTests({ ...getState(), practice: logs })
+    renderAt('/practice/reality-check')
+    await completeOnce(user)
+    expect(screen.getByTestId('rc-today-count')).toHaveTextContent(`7 / ${getState().settings.rcPerDay}`)
+  })
+})
+
+describe("훈련 탭의 '오늘' 은 새벽 4시에 바뀌어요", () => {
+  it('자정을 넘겨도 새벽 4시 전까지는 전날의 현실 확인 횟수를 보여 줘요', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 5, 0, 30, 0))
+    __resetStoreForTests({
+      ...getState(),
+      practice: [10, 14, 18].map((h, i) => ({
+        id: `rc-${i}`,
+        at: new Date(2026, 11, 4, h).getTime(),
+        type: 'reality-check' as const,
+        durationSec: 20,
+      })),
+    })
+    renderAt('/practice')
+    expect(screen.getByTestId('practice-today-count')).toHaveTextContent(`3 / ${getState().settings.rcPerDay}`)
+    // 카드의 '마지막으로 한 날' 도 같은 하루로 세서, 위의 '오늘' 횟수와 어긋나지 않아요.
+    expect(screen.getByTestId('practice-rc-usage')).toHaveTextContent('총 3번 · 마지막 오늘')
+
+    act(() => {
+      vi.setSystemTime(new Date(2026, 11, 5, 4, 0, 0))
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(screen.getByTestId('practice-today-count')).toHaveTextContent(`0 / ${getState().settings.rcPerDay}`)
+    expect(screen.getByTestId('practice-rc-usage')).toHaveTextContent('총 3번 · 마지막 어제')
   })
 })
 

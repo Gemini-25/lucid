@@ -12,13 +12,14 @@ import {
   IconTarget,
 } from '../../components/icons'
 import { Badge, Button, Card, EmptyState, Screen, SectionTitle, Stat, toast, useNow } from '../../components/ui'
-import { addDays, formatDate, formatRelativeDate, formatTime, fromDateKey, toDateKey } from '../../lib/dates'
+import { activityDayKey, activityDayRange, formatDate, formatRelativeDate, formatTime, fromDateKey, toDateKey } from '../../lib/dates'
 import { getNotificationPermission, requestNotificationPermission } from '../../lib/notifications'
-import { programPhase, programToday } from '../../lib/program'
-import { computeStats } from '../../lib/stats'
+import { programPhase } from '../../lib/program'
+import { computeStats, realityChecksOn } from '../../lib/stats'
 import { useStore } from '../../lib/store'
 import { resyncAll } from '../../lib/sync'
 import { ProgramCard } from '../program/ProgramCard'
+import { newDreamNavOptions } from '../program/shared'
 import { SignFinderCard } from '../signs/SignFinderCard'
 import { dreamHeadline, greetingFor, hasBedtimePractice, pickDailyTip, planSummary, recentDreams } from './helpers'
 import './home.css'
@@ -67,23 +68,31 @@ export function HomeScreen() {
   const { settings, dreams, practice, activeSession } = data
   const navigate = useNavigate()
 
-  // 1분마다(그리고 앱으로 돌아올 때) 갱신해서 인사말과 '오늘'이 자정을 넘겨도 맞게 유지합니다.
+  // 1분마다(그리고 앱으로 돌아올 때) 갱신해서 인사말과 '오늘'이 자정·새벽 4시를 넘겨도 맞게 유지합니다.
   const now = useNow(60_000)
+  // 달력 날짜: 날짜 표시, 연속 기록 같은 통계, 오늘의 팁
   const today = toDateKey(now)
+  // 앱의 '오늘' (새벽 4시에 바뀌는 하루): 오늘 현실 확인 횟수, 아침 꿈 카드, 오늘의 루틴. 2주 프로그램과 같은 하루예요.
+  const activityDay = activityDayKey(now)
 
   const stats = useMemo(() => computeStats(data, fromDateKey(today)), [data, today])
+  const rcToday = useMemo(() => realityChecksOn(practice, activityDay), [practice, activityDay])
   const latestDreams = useMemo(() => recentDreams(dreams, 3), [dreams])
-  const hasDreamToday = useMemo(() => dreams.some((d) => d.date === today), [dreams, today])
+  const hasDreamToday = useMemo(() => dreams.some((d) => d.date === activityDay), [dreams, activityDay])
   const practicedToday = useMemo(() => {
-    const dayStart = fromDateKey(today)
-    return hasBedtimePractice(practice, dayStart.getTime(), addDays(dayStart, 1).getTime())
-  }, [practice, today])
+    const { start, end } = activityDayRange(activityDay)
+    return hasBedtimePractice(practice, start, end)
+  }, [practice, activityDay])
   const tip = useMemo(() => pickDailyTip(fromDateKey(today)), [today])
 
   const rcTarget = settings.rcPerDay
   // 2주 프로그램을 하는 동안에는 '오늘의 루틴' 대신 프로그램의 오늘 할 일을 보여 줍니다. (같은 내용이 두 번 나오지 않게)
-  const programActive = settings.program !== null && programPhase(settings.program, programToday(now)) === 'active'
-  const rcDone = stats.rcToday >= rcTarget
+  const programActive = settings.program !== null && programPhase(settings.program, activityDay) === 'active'
+  const rcDone = rcToday >= rcTarget
+  // 오늘의 꿈을 적으러 갈 때: 자정 ~ 새벽 4시에는 '오늘'(전날) 날짜로 기록을 열어, 저장하면 바로 위 카드와 루틴에 체크돼요.
+  const writeDream = (): void => {
+    void navigate('/journal/new', newDreamNavOptions(Date.now()))
+  }
 
   /* ---------------------------- 알림 권한 배너 ---------------------------- */
 
@@ -244,7 +253,7 @@ export function HomeScreen() {
               </span>
               <span className="small">오늘의 꿈을 기록했어요</span>
             </div>
-            <Button variant="secondary" onClick={() => navigate('/journal/new')} data-testid="home-add-dream">
+            <Button variant="secondary" onClick={writeDream} data-testid="home-add-dream">
               하나 더 기록
             </Button>
           </div>
@@ -259,7 +268,7 @@ export function HomeScreen() {
             variant="gold"
             block
             icon={<IconPlus />}
-            onClick={() => navigate('/journal/new')}
+            onClick={writeDream}
             data-testid="home-add-dream"
           >
             꿈 기록하기
@@ -277,7 +286,7 @@ export function HomeScreen() {
           <Stat value={`${stats.lucidDreams}회`} label="자각몽" gold />
         </div>
         <div className="home-stat" data-testid="home-rc-today">
-          <Stat value={`${stats.rcToday}/${rcTarget}`} label="오늘 현실 확인" />
+          <Stat value={`${rcToday}/${rcTarget}`} label="오늘 현실 확인" />
         </div>
       </div>
 
@@ -301,13 +310,13 @@ export function HomeScreen() {
               title="꿈 일기 쓰기"
               detail={hasDreamToday ? '오늘 아침의 꿈을 기록했어요' : '잊기 전에 바로 적어 보세요'}
               done={hasDreamToday}
-              onClick={() => navigate('/journal/new')}
+              onClick={writeDream}
               testId="home-routine-journal"
             />
             <RoutineRow
               icon={<IconEye />}
               title="현실 확인"
-              detail={rcDone ? `${stats.rcToday}/${rcTarget}회 · 오늘 목표를 채웠어요` : `${stats.rcToday}/${rcTarget}회`}
+              detail={rcDone ? `${rcToday}/${rcTarget}회 · 오늘 목표를 채웠어요` : `${rcToday}/${rcTarget}회`}
               done={rcDone}
               onClick={() => navigate('/practice/reality-check')}
               testId="home-routine-rc"

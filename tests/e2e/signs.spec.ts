@@ -60,6 +60,10 @@ test('꿈 신호 찾기: 홈 카드 → 추가·관심 없음 → 저장되고 �
   await expect(page.getByTestId('home-sign-finder')).toBeVisible()
   await expect(page.getByTestId('home-sign-finder')).toContainText('일기에서 되풀이되는 낱말을 찾았어요')
   await expect(page.getByTestId('home-sign-finder-words')).toHaveText('엘리베이터, 학교, 바다')
+  // 살펴보기 버튼은 손가락으로 누르기 쉬운 크기(44px 이상)예요
+  const openBox = await page.getByTestId('home-sign-finder-open').boundingBox()
+  expect(openBox).not.toBeNull()
+  expect(openBox!.height).toBeGreaterThanOrEqual(44)
 
   // 찾기 화면: 후보 세 개, 많이 나온 순서
   await page.getByTestId('home-sign-finder-open').click()
@@ -187,5 +191,13 @@ test('꿈 신호 찾기: 작은 화면과 큰 글씨에서도 넘치지 않는�
     }).length
   })
   expect(cut, '화면 밖으로 나간 버튼').toBe(0)
+  // 추가·관심 없음·되돌리기·설정에서 보기 버튼은 모두 44px 이상이에요
+  const heights = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-testid="sign-finder-screen"] .btn')).map(
+      (el) => el.getBoundingClientRect().height,
+    ),
+  )
+  expect(heights.length, '버튼 수').toBeGreaterThanOrEqual(8)
+  for (const height of heights) expect(height, '버튼 높이').toBeGreaterThanOrEqual(44)
   expect(errors).toEqual([])
 })

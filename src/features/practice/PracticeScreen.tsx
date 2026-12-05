@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { IconBook, IconChevron, IconEye, IconHand, IconSound, IconSparkle } from '../../components/icons'
 import { Badge, Card, ProgressBar, Screen, SectionTitle, useNow } from '../../components/ui'
 import { TECHNIQUES, type EvidenceLevel, type TechniqueId } from '../../content/techniques'
-import { formatRelativeDate, toDateKey } from '../../lib/dates'
+import { activityDayKey, formatRelativeDate } from '../../lib/dates'
 import { realityChecksOn } from '../../lib/stats'
 import { useStore } from '../../lib/store'
 import { PRACTICE_LABEL, type PracticeLog, type PracticeType } from '../../lib/types'
@@ -91,19 +91,21 @@ function usageByType(practice: readonly PracticeLog[]): Record<PracticeType, Usa
   return out
 }
 
-function usageText(u: Usage): string {
+/** '총 3번 · 마지막 오늘'. 오늘·어제는 위의 '오늘 현실 확인' 과 같은 하루(새벽 4시에 바뀜)로 셉니다. */
+function usageText(u: Usage, today: string): string {
   if (u.count <= 0 || u.lastAt === null) return '아직 안 해봤어요'
-  return `총 ${u.count}번 · 마지막 ${formatRelativeDate(toDateKey(u.lastAt))}`
+  return `총 ${u.count}번 · 마지막 ${formatRelativeDate(activityDayKey(u.lastAt), today)}`
 }
 
 export function PracticeScreen() {
   const { settings, practice } = useStore()
   const navigate = useNavigate()
-  // 자정을 넘기면 "오늘" 횟수가 새로 계산되도록 가끔 갱신합니다.
+  // 새벽 4시를 넘기면 "오늘" 횟수가 새로 계산되도록 가끔 갱신합니다. (홈, 2주 프로그램과 같은 하루)
   const now = useNow(60_000)
 
   const target = Math.max(1, settings.rcPerDay)
-  const today = realityChecksOn(practice, toDateKey(now))
+  const day = activityDayKey(now)
+  const today = realityChecksOn(practice, day)
   const reached = today >= target
   const usage = usageByType(practice)
 
@@ -153,7 +155,7 @@ export function PracticeScreen() {
             </div>
             <div className="practice-card-meta">
               <span>하기 좋은 때 · {item.when}</span>
-              <span data-testid={`${item.testId}-usage`}>{usageText(usage[item.type])}</span>
+              <span data-testid={`${item.testId}-usage`}>{usageText(usage[item.type], day)}</span>
             </div>
           </Card>
         )

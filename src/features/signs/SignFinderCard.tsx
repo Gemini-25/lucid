@@ -47,7 +47,7 @@ export function SignFinderCard() {
           </p>
         </div>
       </div>
-      <div>
+      <div className="signs-home-actions">
         <Button size="sm" variant="secondary" onClick={() => navigate('/more/signs')} data-testid="home-sign-finder-open">
           살펴보기
         </Button>

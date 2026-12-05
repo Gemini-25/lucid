@@ -86,19 +86,22 @@ function UpcomingView({ view }: { view: ProgramView }) {
       testId="program-screen"
       footer={
         <>
-          <Button
-            block
-            size="lg"
-            className="program-hold"
-            disabled={!armed}
-            onClick={() => {
-              actions.startProgram(view.today)
-              toast(PROGRAM_TEXT.startedToday)
-            }}
-            data-testid="program-start-now"
-          >
-            {PROGRAM_TEXT.startNow}
-          </Button>
+          {/* 시작 날짜의 자정 ~ 새벽 4시에는 '오늘' 이 아직 전날이라, 바꾸면 1일차가 어제로 당겨집니다. 몇 시간 뒤면 시작하니 두지 않아요. */}
+          {view.startsToday ? null : (
+            <Button
+              block
+              size="lg"
+              className="program-hold"
+              disabled={!armed}
+              onClick={() => {
+                actions.startProgram(view.today)
+                toast(PROGRAM_TEXT.startedToday)
+              }}
+              data-testid="program-start-now"
+            >
+              {PROGRAM_TEXT.startNow}
+            </Button>
+          )}
           <Button
             block
             variant="ghost"
@@ -116,7 +119,7 @@ function UpcomingView({ view }: { view: ProgramView }) {
       }
     >
       <Card variant="highlight" testId="program-upcoming">
-        <h2 className="h2">{upcomingTitle(view.daysUntilStart)}</h2>
+        <h2 className="h2">{upcomingTitle(view.daysUntilStart, view.startsToday)}</h2>
         <div className="row-between">
           <span className="muted">{PROGRAM_TEXT.firstDay}</span>
           <span data-testid="program-start-date">{formatDate(view.startDate)}</span>

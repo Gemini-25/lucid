@@ -23,7 +23,7 @@ export function ProgramCard() {
     return (
       <Card tight onClick={open} testId="home-program-upcoming">
         <span className="row">
-          <span className="grow small">{homeUpcomingText(view.daysUntilStart)}</span>
+          <span className="grow small">{homeUpcomingText(view.daysUntilStart, view.startsToday)}</span>
           <IconChevron className="program-chevron" />
         </span>
       </Card>

@@ -10,6 +10,7 @@ import { defaultData } from '../../lib/sanitize'
 import { __resetStoreForTests, actions, getState } from '../../lib/store'
 import { resyncAll } from '../../lib/sync'
 import { DEFAULT_PLAN, type AppData, type DreamEntry, type PracticeLog, type PracticeType, type SleepSession } from '../../lib/types'
+import { DreamEditorScreen } from '../journal/DreamEditorScreen'
 import { HomeScreen } from './HomeScreen'
 import {
   collectTips,
@@ -84,11 +85,12 @@ function LocationProbe() {
   return <div data-testid="location">{location.pathname}</div>
 }
 
-function renderHome({ strict = false }: { strict?: boolean } = {}) {
+function renderHome({ strict = false, editor = false }: { strict?: boolean; editor?: boolean } = {}) {
   const tree = (
     <MemoryRouter initialEntries={['/']}>
       <Routes>
         <Route path="/" element={<HomeScreen />} />
+        {editor ? <Route path="/journal/new" element={<DreamEditorScreen />} /> : null}
         <Route path="*" element={<LocationProbe />} />
       </Routes>
       <ToastHost />
@@ -382,6 +384,53 @@ describe('HomeScreen', () => {
     // 어제 기록이 있으므로 연속 기록은 아직 이어집니다.
     expect(screen.getByTestId('home-streak')).toHaveTextContent('1일')
     expect(screen.getAllByTestId('home-recent-dream')[0]).toHaveTextContent('어제')
+  })
+
+  it("자정을 넘겨도 새벽 4시 전까지는 전날이 '오늘' 이다", async () => {
+    vi.setSystemTime(new Date(2026, 11, 5, 0, 30, 0))
+    seed({
+      dreams: [dream({ id: 'dec-4', date: '2026-12-04' })],
+      practice: [
+        log('reality-check', new Date(2026, 11, 4, 22, 0).getTime()),
+        log('mild', new Date(2026, 11, 4, 23, 30).getTime()),
+      ],
+    })
+    renderHome()
+    // 날짜 표시와 연속 기록은 달력 날짜 그대로예요.
+    expect(screen.getByTestId('home-date')).toHaveTextContent('12월 5일 (토)')
+    expect(screen.getByTestId('home-streak')).toHaveTextContent('1일')
+    // '오늘' 횟수와 루틴은 새벽 4시에 바뀌어요.
+    expect(screen.getByTestId('home-rc-today')).toHaveTextContent('1/8')
+    expect(screen.getByTestId('home-morning-done')).toBeInTheDocument()
+    expect(screen.queryByText('어젯밤 꿈, 기억나세요?')).not.toBeInTheDocument()
+    expect(screen.getByTestId('home-routine-journal')).toHaveAttribute('data-done', 'true')
+    expect(screen.getByTestId('home-routine-rc')).toHaveTextContent('1/8회')
+    expect(screen.getByTestId('home-routine-practice')).toHaveAttribute('data-done', 'true')
+
+    vi.setSystemTime(new Date(2026, 11, 5, 4, 0, 0))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(screen.getByTestId('home-rc-today')).toHaveTextContent('0/8'))
+    expect(screen.getByText('어젯밤 꿈, 기억나세요?')).toBeInTheDocument()
+    expect(screen.getByTestId('home-routine-journal')).toHaveAttribute('data-done', 'false')
+    expect(screen.getByTestId('home-routine-practice')).toHaveAttribute('data-done', 'false')
+  })
+
+  it("자정~새벽 4시에 꿈 기록하기를 누르면 그 '오늘' 날짜로 새 기록을 연다", async () => {
+    const user = userEvent.setup()
+    vi.setSystemTime(new Date(2026, 11, 5, 0, 30, 0))
+    for (const testId of ['home-add-dream', 'home-routine-journal']) {
+      seed()
+      const view = renderHome({ editor: true })
+      await user.click(screen.getByTestId(testId))
+      expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-04')
+      view.unmount()
+    }
+    // 새벽 4시부터는 기록 화면의 기본 날짜(오늘) 그대로예요.
+    vi.setSystemTime(new Date(2026, 11, 5, 8, 0, 0))
+    seed()
+    renderHome({ editor: true })
+    await user.click(screen.getByTestId('home-add-dream'))
+    expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-05')
   })
 
   it('저장소가 바뀌면 화면도 바로 바뀐다', async () => {

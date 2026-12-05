@@ -2,8 +2,11 @@ import { expect, test, type Page } from '@playwright/test'
 import { collectErrors, readStored, seed } from './helpers'
 
 interface StoredSettings {
-  program: { startDate: string; manualDone: string[] } | null
+  program: { startDate: string; manualDone: string[]; rcTargets: Array<{ from: string; target: number }> } | null
 }
+
+/** 설정의 현실 확인 하루 횟수 기본값 (src/lib/types.ts 의 DEFAULT_SETTINGS.rcPerDay) */
+const DEFAULT_RC_PER_DAY = 8
 
 const HOUR = 3_600_000
 
@@ -98,7 +101,7 @@ test('훈련 탭에서 시작하면 1일차가 되고, 홈에는 오늘의 루�
   await expect(page.getByTestId('program-day-14')).toHaveAttribute('data-mark', 'future')
   await expect
     .poll(async () => (await readStored<StoredSettings>(page, 'lucid.settings.v1'))?.program)
-    .toEqual({ startDate: today, manualDone: [] })
+    .toEqual({ startDate: today, manualDone: [], rcTargets: [{ from: today, target: DEFAULT_RC_PER_DAY }] })
 
   // 홈: 오늘 할 일 두 가지가 프로그램 카드에 있고, '오늘의 루틴' 은 보이지 않아요.
   await page.goto('/#/')
@@ -145,10 +148,10 @@ test('9일차: 저장된 기록에서 MILD 완료와 횟수를 계산해 보여 
     ],
     sessions: [
       {
-        // 어젯밤(8일차 밤) WBTB 로 한 번 깼던 수면
+        // 어젯밤(8일차 밤) WBTB 로 한 번 깼던 수면. 새벽 3시 반에 끝냈으니 오늘의 MILD 는 9일차 몫이에요.
         id: 'night-8',
         startedAt: dayStart - 6 * HOUR,
-        endedAt: dayStart,
+        endedAt: dayStart - HOUR / 2,
         plan,
         wbtbAt: dayStart - HOUR,
         cueTimes: [],
@@ -211,13 +214,14 @@ test('마친 프로그램: 두 주의 요약을 보여 주고, 닫으면 프로�
   await seed(page, {
     settings: { program: { startDate: start, manualDone: [] } },
     dreams: [
+      // 요약의 꿈 수는 그 주의 밤 다음 날 아침의 기록이에요: 1주차는 2~8일차, 2주차는 9~15일차 날짜
       dream('before', shiftKey(start, -1), true, now - 16 * 24 * HOUR), // 시작 전날: 세지 않아요
-      dream('w1-a', start, false, now - 15 * 24 * HOUR), // 1일차
-      dream('w1-b', shiftKey(start, 3), false, now - 12 * 24 * HOUR), // 4일차
-      dream('w2-a', shiftKey(start, 7), true, now - 8 * 24 * HOUR), // 8일차
-      dream('w2-b', shiftKey(start, 13), false, now - 2 * 24 * HOUR), // 14일차
-      dream('w2-c', shiftKey(start, 13), true, now - 2 * 24 * HOUR + 1), // 14일차
-      dream('after', shiftKey(start, 14), true, now - 24 * HOUR), // 끝난 다음 날: 세지 않아요
+      dream('w1-a', start, false, now - 15 * 24 * HOUR), // 1일차 아침(첫 밤 전): 꿈 수에는 빼고, 기록한 날로만 세요
+      dream('w1-b', shiftKey(start, 3), false, now - 12 * 24 * HOUR), // 4일차: 1주차
+      dream('w2-a', shiftKey(start, 7), true, now - 8 * 24 * HOUR), // 8일차 아침(7일차 밤): 1주차
+      dream('w2-b', shiftKey(start, 13), false, now - 2 * 24 * HOUR), // 14일차: 2주차
+      dream('w2-c', shiftKey(start, 13), true, now - 2 * 24 * HOUR + 1), // 14일차: 2주차
+      dream('after', shiftKey(start, 14), true, now - 24 * HOUR), // 15일차 아침(14일차 밤): 2주차
     ],
   })
   await page.goto('/#/practice')
@@ -228,7 +232,8 @@ test('마친 프로그램: 두 주의 요약을 보여 주고, 닫으면 프로�
 
   await expect(page.getByTestId('program-finished')).toBeVisible()
   await expect(page.getByTestId('program-summary')).toBeVisible()
-  await expect(page.getByTestId('program-summary-dreams-1')).toHaveText('꿈 2편 · 자각몽 0회')
+  await expect(page.getByTestId('program-summary-dreams-1')).toHaveText('꿈 2편 · 자각몽 1회')
+  await expect(page.getByTestId('program-summary-dream-dates-1')).toContainText('아침의 꿈')
   await expect(page.getByTestId('program-summary-effort-1')).toContainText('꿈을 기록한 날 2/7일')
   await expect(page.getByTestId('program-summary-dreams-2')).toHaveText('꿈 3편 · 자각몽 2회')
   await expect(page.getByTestId('program-summary-effort-2')).toContainText('꿈을 기록한 날 2/7일')

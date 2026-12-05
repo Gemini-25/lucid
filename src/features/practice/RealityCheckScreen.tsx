@@ -7,7 +7,7 @@ import { useLocation } from 'react-router-dom'
 import { IconCheck, IconEye, IconHand } from '../../components/icons'
 import { Button, Card, ProgressBar, Screen, SectionTitle } from '../../components/ui'
 import { REALITY_CHECKS } from '../../content/techniques'
-import { todayKey } from '../../lib/dates'
+import { activityDayKey } from '../../lib/dates'
 import { hapticSuccess, onAppResume } from '../../lib/platform'
 import { realityChecksOn } from '../../lib/stats'
 import { actions, getState, useStore } from '../../lib/store'
@@ -69,6 +69,8 @@ function RealityCheckFlow({ onRestart }: { onRestart: () => void }) {
   const loggedRef = useRef(false)
   /** 완료한 시각 (아직이면 null) */
   const doneAtRef = useRef<number | null>(null)
+  /** 완료한 순간이 속한 하루: 완료 화면의 '오늘' 횟수를 이 날로 셉니다. (아직이면 null) */
+  const [doneDay, setDoneDay] = useState<string | null>(null)
   const armed = useArmed(step)
   // 하다 만 채로 내려놓아도 화면이 계속 켜져 있지 않게, 한동안 아무 변화가 없으면 화면 꺼짐 방지를 풉니다.
   const idle = useIdle(`${step}:${methodIndex}`, KEEP_AWAKE_IDLE_MS)
@@ -91,15 +93,18 @@ function RealityCheckFlow({ onRestart }: { onRestart: () => void }) {
   const finish = (): void => {
     if (loggedRef.current) return
     loggedRef.current = true
-    doneAtRef.current = Date.now()
+    const doneAt = Date.now()
+    doneAtRef.current = doneAt
     actions.logPractice('reality-check', elapsedSeconds(startedAt, 600), method?.id)
     void hapticSuccess()
+    setDoneDay(activityDayKey(doneAt))
     setStep(3)
   }
 
   if (step >= 3) {
     const target = Math.max(1, settings.rcPerDay)
-    const today = realityChecksOn(practice, todayKey())
+    // 새벽 4시에 바뀌는 하루로 셉니다. (홈, 훈련 탭, 2주 프로그램과 같은 '오늘')
+    const today = realityChecksOn(practice, doneDay ?? activityDayKey(startedAt))
     const reached = today >= target
     return (
       <Screen

@@ -14,6 +14,7 @@ import {
   dayMarkText,
   goalCheckLabel,
   startDatesText,
+  weekDreamsRangeText,
   weekDreamsText,
   weekEffortText,
   type ProgramDayMark,
@@ -294,13 +295,18 @@ export function ProgramSummary({ weeks }: { weeks: readonly ProgramWeekSummary[]
             <div className="h3" data-testid={`program-summary-dreams-${summary.week}`}>
               {weekDreamsText(summary)}
             </div>
+            <div className="tiny faint" data-testid={`program-summary-dream-dates-${summary.week}`}>
+              {weekDreamsRangeText(formatDate(summary.dreamsFrom), formatDate(summary.dreamsTo))}
+            </div>
             <div className="small muted" data-testid={`program-summary-effort-${summary.week}`}>
               {weekEffortText(summary, PROGRAM_WEEK_DAYS)}
             </div>
           </div>
         )
       })}
-      <p className="tiny faint">{PROGRAM_TEXT.summaryNote}</p>
+      <p className="tiny faint">
+        {PROGRAM_TEXT.summaryDreamsNote} {PROGRAM_TEXT.summaryNote}
+      </p>
     </Card>
   )
 }

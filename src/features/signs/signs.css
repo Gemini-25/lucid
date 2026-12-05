@@ -97,6 +97,14 @@
   flex: 1 1 auto;
 }
 
+/* 작은 버튼(btn-sm, 40px)도 손가락으로 누르기 쉬운 크기(44px 이상)로: 추가·관심 없음, 되돌리기, 설정에서 보기, 홈 카드의 살펴보기 */
+.signs-actions > .btn,
+.signs-ignored-item > .btn,
+.signs-mine > .btn,
+.signs-home-actions > .btn {
+  min-height: 44px;
+}
+
 .signs-empty-actions {
   display: flex;
   flex-direction: column;

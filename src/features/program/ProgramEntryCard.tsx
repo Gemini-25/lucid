@@ -9,7 +9,7 @@ import './program.css'
 /** 프로그램 상태에 맞는 한 줄 설명과 오른쪽에 적는 말 */
 function entryCopy(view: ProgramView | null): { status: string; cta: string | null } {
   if (!view) return { status: PROGRAM_TEXT.entryIntro, cta: null }
-  if (view.phase === 'upcoming') return { status: upcomingTitle(view.daysUntilStart), cta: null }
+  if (view.phase === 'upcoming') return { status: upcomingTitle(view.daysUntilStart, view.startsToday), cta: null }
   if (view.phase === 'finished') return { status: PROGRAM_TEXT.entryFinished, cta: PROGRAM_TEXT.entryResult }
   return {
     status: entryActiveText(view.day, view.tasksDone, view.tasksTotal),

@@ -22,7 +22,8 @@ export const PROGRAM_INTRO = {
     '완료 표시는 내 기록을 보고 저절로 채워져요. 꿈을 기록하고 훈련을 하면 그날 할 일이 체크돼요.',
   ],
   /** 하루가 바뀌는 시각 안내 */
-  dayRule: '프로그램의 하루는 새벽 4시에 바뀌어요. 자정을 넘겨 잠들기 전에 한 훈련도 그날 몫으로 세어져요.',
+  dayRule:
+    '프로그램의 하루는 새벽 4시에 바뀌어요. 자정을 넘겨 잠들기 전에 한 훈련도 그날 몫으로 세어져요. 수면 모드를 켜 둔 채 자다 깨서 한 MILD는 새벽 4시가 지나도 그 밤의 몫이에요.',
 } as const
 
 export const PROGRAM_WEEKS: Record<ProgramWeek, { label: string; title: string; description: string }> = {
@@ -153,6 +154,9 @@ export const PROGRAM_TEXT = {
   gridTitle: '14일 진행',
   gridHint: '빠진 날이 있어도 괜찮아요. 오늘 할 일만 보면 돼요.',
   summaryTitle: '내 2주 기록',
+  /** 요약의 꿈 수를 어떻게 세는지 */
+  summaryDreamsNote:
+    '꿈은 그 주의 밤을 보내고 맞은 아침의 날짜로 기록한 것을 세요. 그래서 마지막 밤 다음 날 아침의 꿈도 2주차에 들어가요.',
   /** 요약 아래에 붙이는 말: 숫자의 뜻을 부풀리지 않기 위함 */
   summaryNote: '두 주의 내 기록을 나란히 둔 것이에요. 숫자가 다른 까닭이 프로그램 때문인지는 알 수 없어요.',
 
@@ -212,13 +216,18 @@ export function homeTitleText(day: number): string {
   return `${PROGRAM_SHORT_NAME} · ${day}일차`
 }
 
-/** 시작 전 안내 제목: '내일부터 시작해요' / '3일 뒤에 시작해요' */
-export function upcomingTitle(daysUntilStart: number): string {
+/**
+ * 시작 전 안내 제목: '내일부터 시작해요' / '3일 뒤에 시작해요'.
+ * startsToday(달력으로는 이미 시작 날짜인 자정 ~ 새벽 4시)면 '새벽 4시에 시작해요'.
+ */
+export function upcomingTitle(daysUntilStart: number, startsToday: boolean): string {
+  if (startsToday) return '새벽 4시에 시작해요'
   return daysUntilStart <= 1 ? '내일부터 시작해요' : `${daysUntilStart}일 뒤에 시작해요`
 }
 
-/** 홈 화면의 시작 전 한 줄 */
-export function homeUpcomingText(daysUntilStart: number): string {
+/** 홈 화면의 시작 전 한 줄 (startsToday 는 upcomingTitle 과 같아요) */
+export function homeUpcomingText(daysUntilStart: number, startsToday: boolean): string {
+  if (startsToday) return `새벽 4시에 ${PROGRAM_SHORT_NAME}이 시작돼요`
   return daysUntilStart <= 1
     ? `내일부터 ${PROGRAM_SHORT_NAME}이 시작돼요`
     : `${daysUntilStart}일 뒤에 ${PROGRAM_SHORT_NAME}이 시작돼요`
@@ -232,6 +241,11 @@ export function entryActiveText(day: number, done: number, total: number): strin
 /** 한 주의 꿈 기록: '꿈 5편 · 자각몽 0회' */
 export function weekDreamsText(summary: Pick<ProgramWeekSummary, 'dreams' | 'lucidDreams'>): string {
   return `꿈 ${summary.dreams}편 · 자각몽 ${summary.lucidDreams}회`
+}
+
+/** 한 주의 꿈을 센 아침: '12월 2일 (수) ~ 12월 8일 (화) 아침의 꿈' */
+export function weekDreamsRangeText(fromText: string, toText: string): string {
+  return `${fromText} ~ ${toText} 아침의 꿈`
 }
 
 /** 한 주의 꾸준함: '꿈을 기록한 날 5/7일 · 마친 할 일 9/14개' */

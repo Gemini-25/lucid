@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { IconChevron } from '../../components/icons'
 import { Button, Card, EmptyState, Screen, SectionTitle, toast } from '../../components/ui'
 import { formatRelativeDate } from '../../lib/dates'
@@ -12,11 +12,29 @@ import {
 } from '../../lib/signFinder'
 import { actions, useStore } from '../../lib/store'
 import { MY_SIGNS_MAX } from '../../lib/types'
+import { recallView, rememberView } from '../../lib/viewMemory'
 import { dreamPath, returnByHistoryState } from '../journal/journal-utils'
 import './signs.css'
 
 /** 후보 카드 한 장에 보여 줄 예시 수 */
 const EXAMPLES_SHOWN = 2
+
+const SCREEN_SELECTOR = '[data-testid="sign-finder-screen"]'
+
+/** 예시로 꿈을 열어 보고 '뒤로' 돌아왔을 때 되살릴 화면 상태 */
+interface FinderMemory {
+  /** 이 화면이 놓여 있던 기록(history) 항목 */
+  key: string
+  scrollTop: number
+  ignoredOpen: boolean
+}
+const FINDER_MEMORY = 'sign-finder'
+
+/**
+ * 누른 버튼이 들어 있던 카드·줄이 사라진 뒤 초점을 옮길 곳.
+ * (그대로 두면 초점이 문서 맨 처음으로 떨어져, 화면 읽기·키보드 사용자가 처음부터 다시 내려와야 해요)
+ */
+type FocusAfter = { kind: 'card'; index: number } | { kind: 'restore'; index: number; stem: string }
 
 /** 받침에 맞는 목적격 조사를 붙입니다. 한글로 끝나지 않으면 조사 없이 돌려줘요. */
 function withObjectParticle(word: string): string {
@@ -25,9 +43,9 @@ function withObjectParticle(word: string): string {
   return `'${word}'${(code - 0xac00) % 28 === 0 ? '를' : '을'}`
 }
 
-/** 발췌 안에서 찾은 낱말만 굵게 보여 줍니다. */
-function Excerpt({ text, stem }: { text: string; stem: string }) {
-  const at = text.indexOf(stem)
+/** 발췌 안에서 찾은 낱말만 굵게 보여 줍니다. (같은 글자가 든 다른 낱말이 앞에 있어도 센 자리를 굵게) */
+function Excerpt({ text, stem, hitAt }: { text: string; stem: string; hitAt: number }) {
+  const at = Number.isInteger(hitAt) && text.startsWith(stem, hitAt) ? hitAt : text.indexOf(stem)
   if (at < 0) return <>{text}</>
   return (
     <>
@@ -54,7 +72,8 @@ function CandidateCard({
     <li data-testid="sign-finder-candidate" data-stem={stem}>
       <Card>
         <div className="signs-head">
-          <h2 className="signs-word" data-testid="sign-finder-word">
+          {/* 앞 카드가 사라지면 초점을 받는 자리라서 tabIndex={-1} 을 둡니다. */}
+          <h2 className="signs-word" data-testid="sign-finder-word" tabIndex={-1}>
             {stem}
           </h2>
           <span className="small muted" data-testid="sign-finder-count">
@@ -73,7 +92,7 @@ function CandidateCard({
               <span className="signs-example-text">
                 <span className="tiny faint">{formatRelativeDate(example.date)}</span>
                 <span className="signs-excerpt">
-                  <Excerpt text={example.text} stem={stem} />
+                  <Excerpt text={example.text} stem={stem} hitAt={example.at} />
                 </span>
               </span>
               <IconChevron />
@@ -138,8 +157,18 @@ function noneText(result: SignFinderResult): { title: string; description: strin
 export function SignFinderScreen() {
   const { dreams, settings } = useStore()
   const navigate = useNavigate()
+  const location = useLocation()
+  const navigationType = useNavigationType()
   const { mySigns, ignoredSigns } = settings
-  const [ignoredOpen, setIgnoredOpen] = useState(false)
+  // 기록(history)에서 같은 항목으로 되돌아온 경우(예시로 연 꿈이나 설정에서 '뒤로')에만 보던 자리와 펼친 목록을 되살립니다.
+  // 더보기·설정·홈에서 새로 들어오면 언제나 맨 위에서, 목록을 접은 채로 시작해요.
+  const [restored] = useState<FinderMemory | null>(() => {
+    const saved = recallView<FinderMemory>(FINDER_MEMORY)
+    return saved !== undefined && navigationType === 'POP' && saved.key === location.key ? saved : null
+  })
+  const [ignoredOpen, setIgnoredOpen] = useState(restored?.ignoredOpen ?? false)
+  const scrollTopRef = useRef(restored?.scrollTop ?? 0)
+  const focusAfter = useRef<FocusAfter | null>(null)
   const ignoredListId = useId()
 
   const result = useMemo(
@@ -155,11 +184,63 @@ export function SignFinderScreen() {
     if (stemsKey !== '') actions.markSignCandidatesSeen(stemsKey.split('\n'))
   }, [stemsKey])
 
+  useLayoutEffect(() => {
+    const body = document.querySelector<HTMLElement>(`${SCREEN_SELECTOR} .screen-body`)
+    if (!body) return
+    if (scrollTopRef.current > 0) body.scrollTop = scrollTopRef.current
+    const onScroll = (): void => {
+      scrollTopRef.current = body.scrollTop
+    }
+    body.addEventListener('scroll', onScroll, { passive: true })
+    return () => body.removeEventListener('scroll', onScroll)
+  }, [])
+
+  useEffect(() => {
+    const key = location.key
+    // 화면을 떠나는 순간의 상태를 남깁니다. (스크롤 위치는 떠날 때의 값이 필요해서 정리 단계에서 저장)
+    return () => {
+      rememberView<FinderMemory>(FINDER_MEMORY, { key, scrollTop: scrollTopRef.current, ignoredOpen })
+    }
+  }, [location.key, ignoredOpen])
+
+  // 추가·관심 없음·되돌리기로 누른 버튼이 사라졌으면, 바뀐 화면에서 이어서 볼 곳으로 초점을 옮깁니다.
+  useEffect(() => {
+    const target = focusAfter.current
+    if (target === null) return
+    focusAfter.current = null
+    const root = document.querySelector<HTMLElement>(SCREEN_SELECTOR)
+    if (!root) return
+    const cardWord = (stem: string): HTMLElement | null => {
+      for (const card of root.querySelectorAll<HTMLElement>('[data-testid="sign-finder-candidate"]')) {
+        if (card.getAttribute('data-stem') === stem) return card.querySelector('[data-testid="sign-finder-word"]')
+      }
+      return null
+    }
+    // 후보 목록이나 안내 글(꿈이 모자랄 때·찾은 낱말이 없을 때)
+    const main = root.querySelector<HTMLElement>('[data-signs-main]')
+    let next: HTMLElement | null
+    if (target.kind === 'card') {
+      const words = root.querySelectorAll<HTMLElement>('[data-testid="sign-finder-word"]')
+      next = words.length > 0 ? words[Math.min(target.index, words.length - 1)] : main
+    } else {
+      next =
+        root.querySelectorAll<HTMLElement>('[data-testid="sign-finder-restore"]')[target.index] ??
+        root.querySelector<HTMLElement>('[data-testid="sign-finder-ignored-toggle"]') ??
+        cardWord(target.stem) ??
+        main
+    }
+    next?.focus()
+  }, [stemsKey, ignoredSigns])
+
   /** 가장 최근에 넘긴 낱말이 위로 오게 보여 줍니다. */
   const ignoredShown = useMemo(() => [...ignoredSigns].reverse(), [ignoredSigns])
 
+  const cardIndex = (stem: string): number => Math.max(0, candidates.findIndex((c) => c.stem === stem))
+
   const add = (stem: string): void => {
+    const index = cardIndex(stem)
     if (actions.addMySign(stem)) {
+      focusAfter.current = { kind: 'card', index }
       toast(`${withObjectParticle(stem)} 내 꿈 신호에 추가했어요`)
     } else {
       toast(`내 꿈 신호는 최대 ${MY_SIGNS_MAX}개까지 넣을 수 있어요. 설정에서 하나를 지우고 다시 추가해 주세요.`)
@@ -167,16 +248,21 @@ export function SignFinderScreen() {
   }
 
   const ignore = (stem: string): void => {
+    focusAfter.current = { kind: 'card', index: cardIndex(stem) }
     actions.ignoreSign(stem)
     toast(`${withObjectParticle(stem)} 넘겼어요. 아래에서 되돌릴 수 있어요.`)
   }
 
   const restore = (stem: string): void => {
+    focusAfter.current = { kind: 'restore', index: Math.max(0, ignoredShown.indexOf(stem)), stem }
     actions.unignoreSign(stem)
     toast(`${withObjectParticle(stem)} 되돌렸어요`)
   }
 
   const openDream = (example: SignExample): void => {
+    // 스크롤 이벤트가 아직 오지 않았어도 떠나는 순간의 자리를 남겨 둡니다.
+    const body = document.querySelector<HTMLElement>(`${SCREEN_SELECTOR} .screen-body`)
+    if (body) scrollTopRef.current = body.scrollTop
     navigate(dreamPath(example.dreamId), { state: returnByHistoryState('/more/signs') })
   }
 
@@ -190,12 +276,14 @@ export function SignFinderScreen() {
           MILD를 할 때 그대로 쓸 수 있어요. 여기서는 내 꿈 일기에서 여러 편에 되풀이되는 낱말을 찾아 보여 드려요.
         </p>
         <p className="small faint">
-          앱은 낱말을 기계적으로 셀 뿐이라 뜻 없는 낱말이 섞일 수 있어요. 그런 낱말은 '관심 없음'으로 넘겨 주세요.
+          앱은 낱말을 기계적으로 셀 뿐이라 뜻 없는 낱말이 섞일 수 있어요. 그런 낱말은 '관심 없음'으로 넘겨 주세요. 조사
+          없이 적은 낱말이나 한 글자 낱말(집, 강)은 찾지 못할 수 있어요.
         </p>
       </div>
 
+      {/* data-signs-main: 카드나 넘긴 낱말 줄이 사라져 초점을 옮길 곳이 없을 때 받는 자리 (tabIndex={-1}) */}
       {!result.enough ? (
-        <div data-testid="sign-finder-not-enough">
+        <div data-testid="sign-finder-not-enough" data-signs-main tabIndex={-1}>
           <EmptyState
             emoji="📖"
             title="꿈을 조금 더 모아 볼까요?"
@@ -213,13 +301,18 @@ export function SignFinderScreen() {
           />
         </div>
       ) : candidates.length === 0 ? (
-        <div data-testid="sign-finder-none" data-handled={result.covered + result.dismissed > 0 ? 'true' : 'false'}>
+        <div
+          data-testid="sign-finder-none"
+          data-handled={result.covered + result.dismissed > 0 ? 'true' : 'false'}
+          data-signs-main
+          tabIndex={-1}
+        >
           <EmptyState emoji="🔍" title={none.title} description={none.description} />
         </div>
       ) : (
         <section className="stack-sm">
           <SectionTitle>찾은 낱말</SectionTitle>
-          <ul className="signs-list" data-testid="sign-finder-list">
+          <ul className="signs-list" data-testid="sign-finder-list" data-signs-main tabIndex={-1}>
             {candidates.map((candidate) => (
               <CandidateCard
                 key={candidate.stem}

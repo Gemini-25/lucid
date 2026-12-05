@@ -166,6 +166,8 @@ describe('꿈 신호 찾기 화면: 꿈이 모자랄 때', () => {
     // 앱이 낱말을 기계적으로 셀 뿐이라는 점을 숨기지 않아요
     expect(intro).toHaveTextContent('낱말을 기계적으로 셀 뿐이라 뜻 없는 낱말이 섞일 수 있어요')
     expect(intro).toHaveTextContent("'관심 없음'으로 넘겨 주세요")
+    // 찾지 못하는 낱말도 있다는 점을 미리 알려 줘요 (결과가 비어도 '되풀이되는 게 없다' 로 읽히지 않게)
+    expect(intro).toHaveTextContent('조사 없이 적은 낱말이나 한 글자 낱말(집, 강)은 찾지 못할 수 있어요.')
 
     const empty = screen.getByTestId('sign-finder-not-enough')
     expect(empty).toHaveTextContent('꿈이 5편은 있어야 해요')
@@ -215,6 +217,8 @@ describe('꿈 신호 찾기 화면: 꿈이 모자랄 때', () => {
     await user.click(screen.getByTestId('sign-finder-restore'))
     expect(getState().settings.ignoredSigns).toEqual([])
     expect(screen.queryByTestId('sign-finder-ignored')).not.toBeInTheDocument()
+    // 눌렀던 줄이 사라졌으니 초점은 안내 글로 옮겨요 (문서 맨 위로 떨어지지 않게)
+    expect(document.activeElement).toBe(screen.getByTestId('sign-finder-not-enough'))
   })
 })
 
@@ -315,6 +319,8 @@ describe('꿈 신호 찾기 화면: 후보 목록', () => {
     await user.click(within(candidate('엘리베이터')).getByTestId('sign-finder-add'))
     expect(getState().settings.mySigns).toEqual(full)
     expect(shownStems()).toEqual(['엘리베이터', '학교', '바다'])
+    // 카드가 그대로 있으니 초점도 누른 버튼에 그대로 있어요
+    expect(document.activeElement).toBe(within(candidate('엘리베이터')).getByTestId('sign-finder-add'))
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent('내 꿈 신호는 최대 30개까지 넣을 수 있어요.')
     expect(status).toHaveTextContent('설정에서 하나를 지우고 다시 추가해 주세요.')
@@ -371,6 +377,46 @@ describe('꿈 신호 찾기 화면: 후보 목록', () => {
     expect(screen.queryByTestId('sign-finder-ignored-list')).not.toBeInTheDocument()
   })
 
+  it('예시에서는 센 낱말을 굵게 보여 줘요 (앞에 같은 글자가 든 다른 낱말이 있어도)', () => {
+    seed(
+      journal([
+        '초등학교 때 다니던 학교에 다시 갔다.',
+        '학교가 물에 잠겨 있었다.',
+        '학교를 헤매다가 옛 교실을 찾았다.',
+        '누군가를 기다리고 있었는데 다리가 무너졌다.',
+        '다리를 건넜다.',
+        '다리에서 떨어졌다.',
+      ]),
+    )
+    renderApp(['/more/signs'])
+    const hit = (stem: string): Element | null =>
+      within(candidate(stem)).getAllByTestId('sign-finder-example')[0].querySelector('.signs-hit')
+    const school = hit('학교')
+    expect(school).toHaveTextContent(/^학교$/)
+    expect(school?.previousSibling?.textContent).toBe('초등학교 때 다니던 ')
+    const bridge = hit('다리')
+    expect(bridge).toHaveTextContent(/^다리$/)
+    expect(bridge?.previousSibling?.textContent).toBe('누군가를 기다리고 있었는데 ')
+  })
+
+  it("내 꿈 신호의 '할아버지' 가 찾은 '아버지' 를 가리지 않아요", () => {
+    const dreams = journal([
+      '아버지가 운전을 하고 있었다.',
+      '아버지를 따라 시장에 갔다.',
+      '아버지와 낚시를 했다.',
+      ...SCATTERED.slice(0, 3),
+    ])
+    seed(dreams, { mySigns: ['돌아가신 할아버지'] })
+    // 홈 카드도 알려 주고
+    renderApp(['/'])
+    expect(screen.getByTestId('home-sign-finder-words')).toHaveTextContent(/^아버지$/)
+    cleanup()
+    // 찾기 화면도 '이미 내 꿈 신호에 들어 있어요' 라고 하지 않아요
+    renderApp(['/more/signs'])
+    expect(shownStems()).toEqual(['아버지'])
+    expect(screen.queryByTestId('sign-finder-none')).not.toBeInTheDocument()
+  })
+
   it('헤더의 뒤로 버튼은 왔던 화면으로 돌아가요', async () => {
     const user = userEvent.setup()
     withHistory()
@@ -379,6 +425,53 @@ describe('꿈 신호 찾기 화면: 후보 목록', () => {
     expect(screen.getByTestId('sign-finder-screen')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '뒤로' }))
     await waitFor(() => expect(pathname()).toBe('/more/settings'))
+  })
+})
+
+describe('꿈 신호 찾기 화면: 누른 뒤의 초점', () => {
+  /** 그 후보 카드의 낱말 제목 */
+  function word(stem: string): HTMLElement {
+    return within(candidate(stem)).getByTestId('sign-finder-word')
+  }
+
+  it('추가·관심 없음으로 카드가 사라지면 그 자리에 온 낱말로, 마지막 카드였다면 앞 낱말로 초점을 옮겨요', async () => {
+    const user = userEvent.setup()
+    seed(journal([...RECURRING, ...MIRRORS]))
+    renderApp(['/more/signs'])
+    expect(shownStems()).toEqual(['엘리베이터', '학교', '바다', '거울'])
+
+    await user.click(within(candidate('학교')).getByTestId('sign-finder-ignore'))
+    expect(document.activeElement).toBe(word('바다'))
+    await user.click(within(candidate('거울')).getByTestId('sign-finder-add'))
+    expect(document.activeElement).toBe(word('바다'))
+    await user.click(within(candidate('엘리베이터')).getByTestId('sign-finder-add'))
+    expect(document.activeElement).toBe(word('바다'))
+    expect(word('바다')).toHaveAttribute('tabindex', '-1')
+
+    // 남은 낱말이 없으면 안내 글로 가요
+    await user.click(within(candidate('바다')).getByTestId('sign-finder-ignore'))
+    expect(document.activeElement).toBe(screen.getByTestId('sign-finder-none'))
+  })
+
+  it('되돌리면 다음 줄의 버튼으로, 마지막 줄이었다면 접기 버튼으로, 목록이 사라지면 되돌린 낱말로 초점을 옮겨요', async () => {
+    const user = userEvent.setup()
+    // 넘긴 낱말은 최근에 넘긴 것부터 보여요: 학교, 바다, 계단
+    seed(journal(RECURRING), { ignoredSigns: ['계단', '바다', '학교'] })
+    renderApp(['/more/signs'])
+    await user.click(screen.getByTestId('sign-finder-ignored-toggle'))
+    const restoreOf = (stem: string): HTMLElement =>
+      within(
+        screen.getAllByTestId('sign-finder-ignored-item').find((el) => el.getAttribute('data-stem') === stem) ??
+          document.body,
+      ).getByTestId('sign-finder-restore')
+
+    await user.click(restoreOf('바다'))
+    expect(document.activeElement).toBe(restoreOf('계단'))
+    await user.click(restoreOf('계단'))
+    expect(document.activeElement).toBe(screen.getByTestId('sign-finder-ignored-toggle'))
+    await user.click(restoreOf('학교'))
+    expect(screen.queryByTestId('sign-finder-ignored')).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(word('학교'))
   })
 })
 
@@ -423,7 +516,8 @@ describe('꿈 신호 찾기 화면: 본 후보 기억하기', () => {
       }
     })
     expect(shownStems()).toEqual(['엘리베이터', '거울', '학교', '바다'])
-    expect(getState().settings.seenSignCandidates).toEqual(['엘리베이터', '학교', '바다', '거울'])
+    // 지금 보이는 낱말을 보이는 차례대로 맨 뒤(가장 최근)로 옮겨 적어요. (목록이 넘칠 때 살아 있는 낱말이 먼저 지워지지 않게)
+    expect(getState().settings.seenSignCandidates).toEqual(['엘리베이터', '거울', '학교', '바다'])
   })
 
   it("추가하거나 넘긴 낱말도 본 것으로 남아 있어요 (되돌려도 홈에 다시 뜨지 않게)", async () => {

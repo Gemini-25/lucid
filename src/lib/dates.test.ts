@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DAY_START_HOUR,
+  activityDayKey,
+  activityDayRange,
+  activityDayStart,
   addDays,
   atTime,
   daysBetween,
@@ -63,6 +67,12 @@ describe('시각', () => {
     expect(formatDate('2026-12-04', true)).toBe('2026년 12월 4일 (금)')
     expect(formatRelativeDate(todayKey())).toBe('오늘')
     expect(formatRelativeDate(toDateKey(addDays(new Date(), -1)))).toBe('어제')
+    // 기준 날짜를 주면 그 날을 '오늘' 로 봐요 (훈련 탭은 새벽 4시에 바뀌는 하루를 넘겨요).
+    expect(formatRelativeDate('2026-12-04', '2026-12-04')).toBe('오늘')
+    expect(formatRelativeDate('2026-12-03', '2026-12-04')).toBe('어제')
+    expect(formatRelativeDate('2026-12-01', '2026-12-04')).toBe('12월 1일 (화)')
+    expect(formatRelativeDate('2025-12-31', '2026-01-01')).toBe('어제')
+    expect(formatRelativeDate('2025-12-30', '2026-01-01')).toBe('2025년 12월 30일 (화)')
   })
 
   it('길이 표시', () => {
@@ -74,5 +84,30 @@ describe('시각', () => {
     expect(formatClock(65)).toBe('1:05')
     expect(formatClock(3600)).toBe('60:00')
     expect(formatClock(-5)).toBe('0:00')
+  })
+})
+
+describe("앱의 '오늘' (새벽 4시에 바뀌는 하루)", () => {
+  const at = (m: number, d: number, h = 0, min = 0, sec = 0, ms = 0): number => new Date(2026, m - 1, d, h, min, sec, ms).getTime()
+
+  it('새벽 4시 전은 전날, 정각 4시부터는 그날이다', () => {
+    expect(DAY_START_HOUR).toBe(4)
+    expect(activityDayKey(at(12, 5, 0, 0))).toBe('2026-12-04')
+    expect(activityDayKey(at(12, 5, 3, 59, 59, 999))).toBe('2026-12-04')
+    expect(activityDayKey(at(12, 5, 4, 0))).toBe('2026-12-05')
+    expect(activityDayKey(at(12, 5, 23, 59, 59, 999))).toBe('2026-12-05')
+    // 달과 해가 바뀌는 밤
+    expect(activityDayKey(at(12, 1, 2))).toBe('2026-11-30')
+    expect(activityDayKey(new Date(2027, 0, 1, 3, 59).getTime())).toBe('2026-12-31')
+  })
+
+  it('하루의 구간은 [그날 새벽 4시, 다음 날 새벽 4시) 이다', () => {
+    expect(activityDayStart('2026-12-05')).toBe(at(12, 5, 4))
+    expect(activityDayRange('2026-12-05')).toEqual({ start: at(12, 5, 4), end: at(12, 6, 4) })
+    expect(activityDayRange('2026-12-31')).toEqual({ start: at(12, 31, 4), end: new Date(2027, 0, 1, 4).getTime() })
+    for (const time of [at(12, 5, 4), at(12, 5, 15), at(12, 6, 3, 59, 59, 999)]) {
+      const { start, end } = activityDayRange(activityDayKey(time))
+      expect(start <= time && time < end).toBe(true)
+    }
   })
 })

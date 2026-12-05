@@ -21,10 +21,13 @@ import {
   type DreamEntry,
   type PracticeLog,
   type PracticeType,
+  type ProgramRcTarget,
+  type ProgramState,
   type Settings,
   type SleepSession,
 } from '../../lib/types'
 import { HomeScreen } from '../home/HomeScreen'
+import { DreamEditorScreen } from '../journal/DreamEditorScreen'
 import { PracticeScreen } from '../practice/PracticeScreen'
 import { ProgramScreen } from './ProgramScreen'
 
@@ -93,8 +96,13 @@ function seed(patch: Partial<Omit<AppData, 'settings'>> & { settings?: Partial<S
 }
 
 /** startDate 에 시작한 프로그램 */
-function program(startDate: string, manualDone: string[] = []): Partial<Settings> {
-  return { program: { startDate, manualDone } }
+function program(startDate: string, manualDone: string[] = [], rcTargets: ProgramRcTarget[] = []): Partial<Settings> {
+  return { program: { startDate, manualDone, rcTargets } }
+}
+
+/** 시작 버튼으로 막 시작한 프로그램의 저장 값 (현실 확인 목표 기록은 시작한 날의 설정 하나) */
+function started(startDate: string): ProgramState {
+  return { startDate, manualDone: [], rcTargets: [{ from: startDate, target: getState().settings.rcPerDay }] }
 }
 
 function LocationProbe() {
@@ -104,12 +112,22 @@ function LocationProbe() {
 
 /** 마지막 주소를 연 상태로 그립니다. 앞의 주소들은 그 전에 거쳐 온 화면이에요. */
 function renderAt(...entries: string[]) {
+  return renderRoutes(entries, false)
+}
+
+/** renderAt 과 같지만 새 꿈 기록 화면(/journal/new)도 실제로 그립니다. */
+function renderWithEditor(...entries: string[]) {
+  return renderRoutes(entries, true)
+}
+
+function renderRoutes(entries: string[], withEditor: boolean) {
   return render(
     <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
       <Routes>
         <Route path="/" element={<HomeScreen />} />
         <Route path="/practice" element={<PracticeScreen />} />
         <Route path="/practice/program" element={<ProgramScreen />} />
+        {withEditor ? <Route path="/journal/new" element={<DreamEditorScreen />} /> : null}
         <Route path="*" element={<div data-testid="other-route" />} />
       </Routes>
       <LocationProbe />
@@ -205,7 +223,7 @@ describe('ProgramScreen: 소개와 시작', () => {
     renderAt('/practice/program')
     await tap(user, 'program-start-today')
 
-    expect(getState().settings.program).toEqual({ startDate: TODAY, manualDone: [] })
+    expect(getState().settings.program).toEqual(started(TODAY))
     expect(await screen.findByTestId('program-active')).toBeInTheDocument()
     expect(screen.getByTestId('program-day')).toHaveTextContent('1일차 / 14일')
     expect(screen.queryByTestId('program-intro')).not.toBeInTheDocument()
@@ -223,7 +241,7 @@ describe('ProgramScreen: 소개와 시작', () => {
     expect(screen.getByTestId('program-start-hint')).toHaveTextContent('오늘은 얼마 남지 않았어요')
 
     await tap(user, 'program-start-tomorrow')
-    expect(getState().settings.program).toEqual({ startDate: '2026-12-05', manualDone: [] })
+    expect(getState().settings.program).toEqual(started('2026-12-05'))
     const card = await screen.findByTestId('program-upcoming')
     expect(card).toHaveTextContent('내일부터 시작해요')
     expect(screen.getByTestId('program-start-date')).toHaveTextContent('12월 5일 (토)')
@@ -256,7 +274,7 @@ describe('ProgramScreen: 시작 전', () => {
     expect(screen.getByTestId('program-upcoming')).toHaveTextContent('내일부터 시작해요')
 
     await tap(user, 'program-start-now')
-    expect(getState().settings.program).toEqual({ startDate: TODAY, manualDone: [] })
+    expect(getState().settings.program).toEqual(started(TODAY))
     expect(await screen.findByTestId('program-day')).toHaveTextContent('1일차 / 14일')
     expect(screen.queryByTestId('program-upcoming')).not.toBeInTheDocument()
   })
@@ -278,6 +296,30 @@ describe('ProgramScreen: 시작 전', () => {
     renderAt('/practice/program')
     expect(screen.getByTestId('program-upcoming')).toHaveTextContent('3일 뒤에 시작해요')
     expect(screen.getByTestId('program-start-date')).toHaveTextContent('12월 7일 (월)')
+  })
+
+  it("시작 날짜의 자정~새벽 4시에는 '새벽 4시에 시작해요' 라고 하고, 어제로 당기는 버튼은 보여 주지 않는다", async () => {
+    vi.setSystemTime(new Date(2026, 11, 6, 0, 30, 0))
+    seed({ settings: program('2026-12-06') })
+    const first = renderAt('/practice/program')
+    const card = screen.getByTestId('program-upcoming')
+    expect(card).toHaveTextContent('새벽 4시에 시작해요')
+    expect(card).not.toHaveTextContent('내일')
+    expect(screen.getByTestId('program-start-date')).toHaveTextContent('12월 6일 (일)')
+    expect(screen.queryByTestId('program-start-now')).not.toBeInTheDocument()
+    expect(screen.getByTestId('program-cancel')).toBeInTheDocument()
+    first.unmount()
+
+    const home = renderAt('/')
+    expect(screen.getByTestId('home-program-upcoming')).toHaveTextContent('새벽 4시에 2주 프로그램이 시작돼요')
+    home.unmount()
+    renderAt('/practice')
+    expect(screen.getByTestId('practice-program-status')).toHaveTextContent('새벽 4시에 시작해요')
+
+    // 새벽 4시가 되면 시작 날짜가 그대로 1일차예요.
+    moveClockTo(new Date(2026, 11, 6, 4, 0, 0))
+    await waitFor(() => expect(screen.getByTestId('practice-program-status')).toHaveTextContent('1일차 진행 중'))
+    expect(getState().settings.program?.startDate).toBe('2026-12-06')
   })
 
   it('화면을 켜 둔 채 새벽 4시를 넘기면 1일차가 시작된다', async () => {
@@ -353,6 +395,25 @@ describe('ProgramScreen: 진행 중', () => {
     expect(screen.getByTestId('other-route')).toBeInTheDocument()
   })
 
+  it("자정~새벽 4시에 꿈 일기 줄을 누르면 프로그램의 '오늘' 날짜로 새 기록을 연다", async () => {
+    const user = userEvent.setup()
+    vi.setSystemTime(new Date(2026, 11, 5, 0, 30, 0))
+    seed({ settings: program('2026-12-01') })
+    const first = renderWithEditor('/practice/program')
+    expect(screen.getByTestId('program-day')).toHaveTextContent('4일차 / 14일')
+    await user.click(screen.getByTestId('program-task-journal'))
+    expect(pathname()).toBe('/journal/new')
+    expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-04')
+    first.unmount()
+
+    // 그 밖의 시간에는 기록 화면의 기본 날짜(오늘) 그대로예요.
+    vi.setSystemTime(new Date(2026, 11, 5, 9, 0, 0))
+    renderWithEditor('/practice/program')
+    expect(screen.getByTestId('program-day')).toHaveTextContent('5일차 / 14일')
+    await user.click(screen.getByTestId('program-task-journal'))
+    expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-05')
+  })
+
   it('기록이 생기면 오늘 할 일이 바로 완료로 바뀐다', async () => {
     seed({ settings: { ...program(TODAY), rcPerDay: 2 } })
     renderAt('/practice/program')
@@ -418,13 +479,14 @@ describe('ProgramScreen: 진행 중', () => {
       settings: { ...program(dayKey(8), ['w1-read-mild']), rcPerDay: 3, mySigns: ['학교', '물'] },
       dreams: [dream(TODAY, true), dream(dayKey(1)), dream(dayKey(7))],
       practice: [
-        // 8일차(12월 3일): 현실 확인 세 번과 잠들기 전 MILD
+        // 8일차(12월 3일): 현실 확인 세 번
         log('reality-check', dec(3, 10)),
         log('reality-check', dec(3, 14)),
         log('reality-check', dec(3, 19)),
-        log('mild', dec(3, 23)),
-        // 9일차(오늘): WBTB 로 깬 뒤의 MILD 와 현실 확인 두 번
+        // 8일차 밤: 수면 모드를 켜 둔 채 WBTB 로 깬 뒤(4일 새벽 4시 20분)의 MILD 는 새벽 4시가 지났어도 8일차 몫이에요.
         log('mild', dec(4, 4, 20)),
+        // 9일차(오늘): 수면을 끝낸 뒤 아침에 한 MILD 와 현실 확인 두 번
+        log('mild', dec(4, 8)),
         log('reality-check', dec(4, 9)),
         log('reality-check', dec(4, 9, 30)),
         // 다른 훈련은 세지 않아요.
@@ -551,12 +613,13 @@ describe('ProgramScreen: 마친 뒤', () => {
       settings: { ...program(dayKey(16)), rcPerDay: 1 },
       dreams: [
         dream('2026-11-17', true), // 시작 전
-        dream('2026-11-18'),
+        dream('2026-11-18'), // 1일차 아침: 첫 밤 전이라 꿈 수에는 들지 않아요 (꿈을 기록한 날로는 셉니다)
         dream('2026-11-20'),
         dream('2026-11-25'),
         dream('2026-11-28', true),
         dream('2026-12-01'),
-        dream('2026-12-02', true), // 끝난 뒤
+        dream('2026-12-02', true), // 14일차 밤 다음 날 아침: 2주차 꿈으로 셉니다
+        dream('2026-12-03', true), // 끝난 뒤
       ],
       practice: [log('reality-check', new Date(2026, 10, 19, 12).getTime()), log('mild', new Date(2026, 10, 28, 23).getTime())],
     })
@@ -568,10 +631,14 @@ describe('ProgramScreen: 마친 뒤', () => {
 
     expect(screen.getByTestId('program-finished')).toHaveTextContent('2주를 마쳤어요')
     expect(screen.getByTestId('program-dates')).toHaveTextContent('11월 18일 (수) ~ 12월 1일 (화)')
+    // 꿈은 그 주의 밤 다음 날 아침의 기록: 1주차는 11월 19일 ~ 25일, 2주차는 11월 26일 ~ 12월 2일 아침이에요.
     expect(screen.getByTestId('program-summary-dreams-1')).toHaveTextContent('꿈 2편 · 자각몽 0회')
+    expect(screen.getByTestId('program-summary-dream-dates-1')).toHaveTextContent('11월 19일 (목) ~ 11월 25일 (수) 아침의 꿈')
     expect(screen.getByTestId('program-summary-effort-1')).toHaveTextContent('꿈을 기록한 날 2/7일 · 마친 할 일 3/14개')
-    expect(screen.getByTestId('program-summary-dreams-2')).toHaveTextContent('꿈 3편 · 자각몽 1회')
+    expect(screen.getByTestId('program-summary-dreams-2')).toHaveTextContent('꿈 3편 · 자각몽 2회')
+    expect(screen.getByTestId('program-summary-dream-dates-2')).toHaveTextContent('11월 26일 (목) ~ 12월 2일 (수) 아침의 꿈')
     expect(screen.getByTestId('program-summary-effort-2')).toHaveTextContent('꿈을 기록한 날 3/7일 · 마친 할 일 4/21개')
+    expect(screen.getByTestId('program-summary')).toHaveTextContent(PROGRAM_TEXT.summaryDreamsNote)
     expect(screen.getByTestId('program-summary')).toHaveTextContent(PROGRAM_TEXT.summaryNote)
     expect(screen.getByTestId('program-closing')).toHaveTextContent('결과는 사람마다 달라요')
 
@@ -592,7 +659,7 @@ describe('ProgramScreen: 마친 뒤', () => {
 
     await tap(user, 'program-close')
     expect(getState().settings.program).toBeNull()
-    expect(getState().dreams).toHaveLength(7)
+    expect(getState().dreams).toHaveLength(8)
     await waitFor(() => expect(pathname()).toBe('/practice'))
     expect(screen.queryByTestId('program-screen')).not.toBeInTheDocument()
     // 훈련 탭의 카드는 다시 '시작 전' 모습이에요.
@@ -653,7 +720,7 @@ describe('ProgramScreen: 마친 뒤', () => {
     expect(getState().settings.program?.startDate).toBe(dayKey(16))
 
     await tap(user, 'program-start-today')
-    expect(getState().settings.program).toEqual({ startDate: TODAY, manualDone: [] })
+    expect(getState().settings.program).toEqual(started(TODAY))
     expect(await screen.findByTestId('program-day')).toHaveTextContent('1일차 / 14일')
     expect(screen.queryByTestId('program-finished')).not.toBeInTheDocument()
     expect(screen.getByTestId('program-goal-w1-read-mild-check')).not.toBeChecked()
@@ -715,6 +782,27 @@ describe('홈 화면의 프로그램 카드', () => {
     expect(await screen.findByTestId('program-day')).toHaveTextContent('3일차 / 14일')
   })
 
+  it("자정을 넘긴 새벽에도 홈과 훈련 탭의 '오늘' 이 프로그램과 같다", () => {
+    vi.setSystemTime(new Date(2026, 11, 5, 0, 30, 0))
+    seed({
+      settings: { ...program('2026-12-01'), rcPerDay: 8 },
+      dreams: [dream('2026-12-04')],
+      practice: Array.from({ length: 8 }, (_, i) => log('reality-check', dec(4, 10 + i))),
+    })
+    const home = renderAt('/')
+    expect(screen.getByTestId('home-program-title')).toHaveTextContent('2주 프로그램 · 4일차')
+    expect(screen.getByTestId('program-task-rc')).toHaveTextContent('8/8회 · 오늘 목표를 채웠어요')
+    expect(screen.getByTestId('home-rc-today')).toHaveTextContent('8/8')
+    expect(screen.getByTestId('program-task-journal')).toHaveAttribute('data-done', 'true')
+    expect(screen.queryByTestId('home-morning-prompt')).not.toBeInTheDocument()
+    expect(screen.getByTestId('home-morning-done')).toBeInTheDocument()
+    home.unmount()
+
+    renderAt('/practice')
+    expect(screen.getByTestId('practice-today-count')).toHaveTextContent('8 / 8')
+    expect(screen.getByTestId('practice-program-status')).toHaveTextContent('4일차 진행 중 · 오늘 할 일 2/2')
+  })
+
   it('2주차에는 MILD 까지 세 가지를 보여 준다', () => {
     seed({ settings: program(dayKey(8)), practice: [log('mild', dec(4, 4, 30))] })
     renderAt('/')
@@ -743,7 +831,8 @@ describe('홈 화면의 프로그램 카드', () => {
   it('마친 뒤 7일 동안은 결과 보기를 보여 주고, 그 뒤에는 내린다', async () => {
     const user = userEvent.setup()
     // 14일차 다음 날부터 7일째 되는 날 (시작한 지 21일째)
-    seed({ settings: program(dayKey(20)), dreams: [dream(dayKey(20)), dream(dayKey(10), true)] })
+    // 2일차 아침(첫 밤 다음 날)의 꿈과 11일차 아침의 자각몽
+    seed({ settings: program(dayKey(20)), dreams: [dream(dayKey(19)), dream(dayKey(10), true)] })
     const first = renderAt('/')
     const card = screen.getByTestId('home-program-finished')
     expect(card).toHaveTextContent('2주 프로그램을 마쳤어요')
