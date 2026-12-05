@@ -1,10 +1,347 @@
-import { Screen } from '../../components/ui'
+/**
+ * 2주 훈련 프로그램 (/practice/program) — 소개·시작, 오늘 할 일, 14일 진행 상황, 마친 뒤 요약.
+ * 프로그램은 앱에 이미 있는 기능을 하루 할 일로 묶어 보여 줄 뿐이고, 완료 여부는 기존 기록에서 계산합니다 (lib/program.ts).
+ */
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Badge, Button, Card, ConfirmDialog, ProgressBar, Screen, SectionTitle, toast } from '../../components/ui'
+import {
+  PROGRAM_EVIDENCE,
+  PROGRAM_INTRO,
+  PROGRAM_NAME,
+  PROGRAM_SAFETY,
+  PROGRAM_SAFETY_MORE,
+  PROGRAM_SAFETY_TITLE,
+  PROGRAM_TEXT,
+  PROGRAM_WBTB_HOW,
+  PROGRAM_WBTB_SAFETY,
+  PROGRAM_WEEKS,
+  dayOfTotalText,
+  upcomingTitle,
+} from '../../content/program'
+import { formatDate } from '../../lib/dates'
+import type { ProgramView } from '../../lib/program'
+import { actions } from '../../lib/store'
+import { PROGRAM_DAYS } from '../../lib/types'
+import { ProgramTaskList } from './ProgramTaskList'
+import { ProgramDayGrid, ProgramGoalList, ProgramOutline, ProgramStartOptions, ProgramSummary } from './parts'
+import { useArmed, useProgramView } from './shared'
+import './program.css'
 
-/** 2주 훈련 프로그램 (/practice/program) — 소개·시작, 오늘 할 일, 14일 진행 상황, 마친 뒤 요약 */
-export function ProgramScreen() {
+/** 프로그램이 없을 때: 소개와 시작 버튼 */
+function IntroView({ now }: { now: number }) {
   return (
-    <Screen title="2주 훈련 프로그램" back="/practice" noTabBar testId="program-screen">
-      <div />
+    <Screen title={PROGRAM_NAME} back noTabBar testId="program-screen" footer={<ProgramStartOptions now={now} />}>
+      <div className="stack-sm" data-testid="program-intro">
+        <h2 className="h2">{PROGRAM_INTRO.lead}</h2>
+        {PROGRAM_INTRO.what.map((text) => (
+          <p key={text} className="muted">
+            {text}
+          </p>
+        ))}
+      </div>
+
+      <ProgramOutline />
+
+      <Card testId="program-evidence">
+        <h2 className="h3">{PROGRAM_EVIDENCE.title}</h2>
+        {PROGRAM_EVIDENCE.paragraphs.map((text) => (
+          <p key={text} className="small muted">
+            {text}
+          </p>
+        ))}
+        <p className="small" data-testid="program-honest">
+          {PROGRAM_EVIDENCE.honest}
+        </p>
+      </Card>
+
+      {PROGRAM_SAFETY.length > 0 ? (
+        <Card variant="gold" testId="program-safety">
+          <h2 className="h3">{PROGRAM_SAFETY_TITLE}</h2>
+          <ul className="bullets">
+            {PROGRAM_SAFETY.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+          <Link to="/more/guide" className="program-link" data-testid="program-safety-more">
+            {PROGRAM_SAFETY_MORE}
+          </Link>
+        </Card>
+      ) : null}
+
+      <p className="tiny faint">{PROGRAM_INTRO.dayRule}</p>
     </Screen>
   )
+}
+
+/** 시작 날짜가 아직 오지 않았을 때 (내일부터 시작) */
+function UpcomingView({ view }: { view: ProgramView }) {
+  // 방금 누른 '내일부터 시작' 과 같은 자리에 버튼이 나타나므로 잠깐 잠가 둡니다.
+  const armed = useArmed()
+  return (
+    <Screen
+      title={PROGRAM_NAME}
+      back
+      noTabBar
+      testId="program-screen"
+      footer={
+        <>
+          <Button
+            block
+            size="lg"
+            className="program-hold"
+            disabled={!armed}
+            onClick={() => {
+              actions.startProgram(view.today)
+              toast(PROGRAM_TEXT.startedToday)
+            }}
+            data-testid="program-start-now"
+          >
+            {PROGRAM_TEXT.startNow}
+          </Button>
+          <Button
+            block
+            variant="ghost"
+            className="program-hold"
+            disabled={!armed}
+            onClick={() => {
+              actions.endProgram()
+              toast(PROGRAM_TEXT.cancelled)
+            }}
+            data-testid="program-cancel"
+          >
+            {PROGRAM_TEXT.cancelStart}
+          </Button>
+        </>
+      }
+    >
+      <Card variant="highlight" testId="program-upcoming">
+        <h2 className="h2">{upcomingTitle(view.daysUntilStart)}</h2>
+        <div className="row-between">
+          <span className="muted">{PROGRAM_TEXT.firstDay}</span>
+          <span data-testid="program-start-date">{formatDate(view.startDate)}</span>
+        </div>
+        <p className="small muted">{PROGRAM_TEXT.upcomingBody}</p>
+      </Card>
+
+      <ProgramOutline />
+
+      <p className="small muted" data-testid="program-honest">
+        {PROGRAM_EVIDENCE.honest}
+      </p>
+      <p className="tiny faint">{PROGRAM_INTRO.dayRule}</p>
+    </Screen>
+  )
+}
+
+/** 1~14일차: 오늘 할 일, 이번 주 목표, 14일 진행 */
+function ActiveView({ view, rcEnabled }: { view: ProgramView; rcEnabled: boolean }) {
+  const navigate = useNavigate()
+  const [confirmQuit, setConfirmQuit] = useState(false)
+  // 시작 버튼이 있던 자리에 할 일 줄이 나타나므로, 뜬 직후에는 잠깐 누르지 못하게 둡니다.
+  const armed = useArmed()
+  const week = PROGRAM_WEEKS[view.week]
+  const weekGoals = view.goals.filter((goal) => goal.week === view.week)
+  const pastGoals = view.goals.filter((goal) => goal.week < view.week)
+  const hasWbtbGoal = weekGoals.some((goal) => goal.id === 'w2-wbtb')
+
+  return (
+    <Screen
+      title={PROGRAM_NAME}
+      back
+      noTabBar
+      testId="program-screen"
+      bodyClassName={armed ? undefined : 'program-hold'}
+    >
+      <Card variant="highlight" testId="program-active">
+        <div className="row-between">
+          <h2 className="h2" data-testid="program-day">
+            {dayOfTotalText(view.day, PROGRAM_DAYS)}
+          </h2>
+          <Badge>{week.label}</Badge>
+        </div>
+        <ProgressBar value={view.day / PROGRAM_DAYS} label={PROGRAM_TEXT.progressLabel} />
+        <div>
+          <div className="h3" data-testid="program-week-title">
+            {week.title}
+          </div>
+          <div className="small muted">{week.description}</div>
+        </div>
+        <div className="tiny faint" data-testid="program-dates">
+          {formatDate(view.startDate)} ~ {formatDate(view.endDate)}
+        </div>
+      </Card>
+
+      <section className="stack-sm">
+        <SectionTitle
+          right={
+            <span data-testid="program-today-count">
+              {view.tasksDone}/{view.tasksTotal}
+            </span>
+          }
+        >
+          {PROGRAM_TEXT.todayTitle}
+        </SectionTitle>
+        <ProgramTaskList tasks={view.tasks} />
+      </section>
+
+      {rcEnabled ? null : (
+        <Card tight testId="program-rc-off">
+          <div className="h3">{PROGRAM_TEXT.rcOffTitle}</div>
+          <p className="small muted">{PROGRAM_TEXT.rcOffBody}</p>
+          <Button variant="secondary" size="sm" onClick={() => navigate('/more/settings')} data-testid="program-open-settings">
+            {PROGRAM_TEXT.rcOffAction}
+          </Button>
+        </Card>
+      )}
+
+      <section className="stack-sm">
+        <SectionTitle>{PROGRAM_TEXT.goalsTitle}</SectionTitle>
+        <ProgramGoalList goals={weekGoals} testId="program-goals" />
+        {hasWbtbGoal ? (
+          <Card variant="gold" tight testId="program-wbtb-note">
+            {PROGRAM_WBTB_SAFETY ? <p className="small">{PROGRAM_WBTB_SAFETY}</p> : null}
+            <p className="small muted">{PROGRAM_WBTB_HOW}</p>
+          </Card>
+        ) : null}
+      </section>
+
+      {pastGoals.length > 0 ? (
+        <section className="stack-sm">
+          <SectionTitle>{PROGRAM_TEXT.pastGoalsTitle}</SectionTitle>
+          <ProgramGoalList goals={pastGoals} compact testId="program-past-goals" />
+        </section>
+      ) : null}
+
+      <section className="stack-sm">
+        <SectionTitle>{PROGRAM_TEXT.gridTitle}</SectionTitle>
+        <Card>
+          <ProgramDayGrid days={view.days} />
+          <p className="tiny faint">
+            {PROGRAM_TEXT.gridHint} {PROGRAM_INTRO.dayRule}
+          </p>
+        </Card>
+      </section>
+
+      <p className="small muted" data-testid="program-honest">
+        {PROGRAM_EVIDENCE.honest}
+      </p>
+
+      <Button variant="ghost" block onClick={() => setConfirmQuit(true)} data-testid="program-quit">
+        {PROGRAM_TEXT.quit}
+      </Button>
+
+      <ConfirmDialog
+        open={confirmQuit}
+        title={PROGRAM_TEXT.quitTitle}
+        message={PROGRAM_TEXT.quitMessage}
+        confirmLabel={PROGRAM_TEXT.quitConfirm}
+        cancelLabel={PROGRAM_TEXT.quitCancel}
+        danger
+        onConfirm={() => {
+          setConfirmQuit(false)
+          actions.endProgram()
+          toast(PROGRAM_TEXT.quitDone)
+        }}
+        onCancel={() => setConfirmQuit(false)}
+      />
+    </Screen>
+  )
+}
+
+/** 14일이 지난 뒤: 두 주의 요약, 다시 시작하기, 닫기 */
+function FinishedView({ view, now, onClose }: { view: ProgramView; now: number; onClose: () => void }) {
+  const [restarting, setRestarting] = useState(false)
+  const armed = useArmed()
+  return (
+    <Screen
+      title={PROGRAM_NAME}
+      back
+      noTabBar
+      testId="program-screen"
+      footer={
+        <>
+          <p className="tiny faint center">{PROGRAM_TEXT.closeHint}</p>
+          <Button block size="lg" className="program-hold" disabled={!armed} onClick={onClose} data-testid="program-close">
+            {PROGRAM_TEXT.close}
+          </Button>
+        </>
+      }
+    >
+      <Card variant="highlight" testId="program-finished">
+        <h2 className="h2">{PROGRAM_TEXT.finishedTitle}</h2>
+        <div className="small muted" data-testid="program-dates">
+          {formatDate(view.startDate)} ~ {formatDate(view.endDate)}
+        </div>
+      </Card>
+
+      <section className="stack-sm">
+        <SectionTitle>{PROGRAM_TEXT.summaryTitle}</SectionTitle>
+        <ProgramSummary weeks={view.weeks} />
+      </section>
+
+      <section className="stack-sm">
+        <SectionTitle>{PROGRAM_TEXT.gridTitle}</SectionTitle>
+        <Card>
+          <ProgramDayGrid days={view.days} />
+        </Card>
+      </section>
+
+      <p className="muted" data-testid="program-closing">
+        {PROGRAM_TEXT.closing}
+      </p>
+
+      <Card testId="program-restart-card">
+        <h2 className="h3">{PROGRAM_TEXT.restartTitle}</h2>
+        <p className="small muted">{PROGRAM_TEXT.restartBody}</p>
+        {restarting ? (
+          <ProgramStartOptions now={now} />
+        ) : (
+          <Button variant="secondary" block onClick={() => setRestarting(true)} data-testid="program-restart">
+            {PROGRAM_TEXT.restart}
+          </Button>
+        )}
+      </Card>
+    </Screen>
+  )
+}
+
+/** '닫기' 뒤에 화면이 바뀌기를 기다리는 시간. 보통은 한두 프레임 안에 바뀝니다. */
+const LEAVE_FALLBACK_MS = 400
+
+export function ProgramScreen() {
+  const { view, now, data } = useProgramView()
+  const navigate = useNavigate()
+  const location = useLocation()
+  // '닫기' 를 누른 뒤 이전 화면으로 돌아가는 사이에 소개 화면이 잠깐 비치지 않게 합니다.
+  // 어느 기록(history) 항목에서 닫았는지를 적어 두므로, 다른 항목으로 이 화면에 다시 들어오면 평소처럼 보여요.
+  const [leftAt, setLeftAt] = useState<string | null>(null)
+  const leaving = leftAt === location.key
+  useEffect(() => {
+    if (!leaving) return
+    // 돌아갈 화면이 없어 이 화면에 그대로 남았다면(드문 경우) 빈 화면에 머물지 않고 소개를 보여 줍니다.
+    const id = window.setTimeout(() => setLeftAt(null), LEAVE_FALLBACK_MS)
+    return () => window.clearTimeout(id)
+  }, [leaving])
+
+  if (leaving) {
+    return (
+      <Screen title={PROGRAM_NAME} back noTabBar testId="program-screen">
+        <div />
+      </Screen>
+    )
+  }
+  // 단계마다 다른 컴포넌트라서, 단계가 바뀌면(시작·취소·그만두기) 화면이 새로 만들어지고 스크롤도 맨 위로 돌아갑니다.
+  if (!view) return <IntroView now={now} />
+  if (view.phase === 'upcoming') return <UpcomingView view={view} />
+  if (view.phase === 'finished') {
+    const close = (): void => {
+      setLeftAt(location.key)
+      actions.endProgram()
+      if (window.history.length > 1) navigate(-1)
+      else navigate('/practice', { replace: true })
+    }
+    return <FinishedView view={view} now={now} onClose={close} />
+  }
+  return <ActiveView view={view} rcEnabled={data.settings.rcEnabled} />
 }

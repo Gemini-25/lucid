@@ -1,0 +1,250 @@
+/* 2주 훈련 프로그램 전용 스타일. 모든 클래스는 program- 으로 시작합니다. */
+
+/* ------------------------------ 할 일·목표 줄 ------------------------------ */
+
+/* 홈의 '오늘의 루틴' 줄과 같은 모양: 제목 아래에 한 줄 설명 */
+.program-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.program-list .list-icon.program-done {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.program-nowrap {
+  flex: none;
+  white-space: nowrap;
+}
+
+.program-chevron {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+}
+
+/* 직접 체크하는 목표: 체크 상자와 '열기' 버튼이 나란히 놓인 줄 */
+.program-check {
+  position: relative;
+  flex: none;
+  /* 보이는 상자는 28px, 누를 수 있는 영역은 44px. 다른 줄의 아이콘(36px)과 글자 시작 위치를 맞춥니다. */
+  width: 44px;
+  height: 44px;
+  margin: -4px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.program-check input {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  border-radius: 9px;
+  border: 2px solid var(--border-strong);
+  background: rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.program-check input:checked {
+  background: var(--success-soft);
+  border-color: var(--success);
+}
+
+.program-check svg {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  color: var(--success);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.program-check input:checked + svg {
+  opacity: 1;
+}
+
+.program-goal-open {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+
+.program-goal-open:active {
+  opacity: 0.7;
+}
+
+/* 지난 주 목표: 설명 없이 제목만, 조금 작게 */
+.program-compact .list-item {
+  min-height: 48px;
+  padding-top: var(--sp-2);
+  padding-bottom: var(--sp-2);
+}
+
+.program-compact .list-item .list-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+}
+
+.program-compact .list-item .list-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 체크 상자의 보이는 크기(28px)가 작은 아이콘과 같으므로, 누르는 영역만 줄 높이 안에 들어가게 합니다 */
+.program-compact .program-check {
+  margin: -8px;
+}
+
+/* ------------------------------ 14일 칸 ------------------------------ */
+
+.program-grid-week {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.program-grid-row {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.program-day {
+  min-width: 0;
+  min-height: 46px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-3);
+  display: grid;
+}
+
+.program-day-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0;
+  line-height: 1.2;
+}
+
+.program-day-number {
+  font-size: 0.9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.program-day-count {
+  min-height: 1.2em;
+  font-size: 0.66rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.program-day[data-mark='done'],
+.program-legend-swatch[data-mark='done'] {
+  background: var(--success-soft);
+  border-color: rgba(110, 231, 183, 0.5);
+  color: var(--success);
+}
+
+.program-day[data-mark='partial'],
+.program-legend-swatch[data-mark='partial'] {
+  background: var(--primary-soft);
+  border-color: rgba(157, 140, 255, 0.45);
+  color: var(--primary);
+}
+
+.program-day[data-mark='none'],
+.program-legend-swatch[data-mark='none'] {
+  background: var(--surface);
+  color: var(--text-2);
+}
+
+.program-day[data-mark='today'],
+.program-legend-swatch[data-mark='today'] {
+  background: var(--gold-soft);
+  border: 2px solid var(--gold);
+  color: var(--text);
+}
+
+.program-day[data-mark='future'] {
+  border-style: dashed;
+}
+
+.program-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  font-size: 0.76rem;
+  color: var(--text-2);
+}
+
+.program-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.program-legend-swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}
+
+/* ------------------------------ 그 밖 ------------------------------ */
+
+/* 카드 안의 글자 링크: 누르기 쉽게 높이를 줍니다 */
+.program-link {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+/* 훈련 탭 카드의 '이어서 하기' */
+.program-entry-cta {
+  flex: none;
+  white-space: nowrap;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+/*
+ * 화면이 바뀐 직후 잠깐은 누르지 못하게 둡니다. 방금 누른 버튼과 같은 자리에 새 버튼이 나타났을 때
+ * 두 번 누른 손가락이 그것까지 눌러 버리지 않게 하기 위함이에요. (스크롤은 그대로 됩니다)
+ */
+.screen-body.program-hold button,
+.screen-body.program-hold a,
+.screen-body.program-hold label {
+  pointer-events: none;
+}
+
+/* 잠깐 잠근 버튼이 깜빡여 보이지 않게, 잠긴 동안에도 모습은 그대로 둡니다 */
+.btn.program-hold:disabled {
+  opacity: 1;
+  cursor: default;
+}
