@@ -373,6 +373,14 @@ describe('heatmapMonthLabels', () => {
       expect(first, `${i}열`).toBeDefined()
       expect(label).toBe(`${Number(first?.slice(5, 7))}월`)
     })
+    // 첫 열에 이름을 적을 때: 1일이 들어 있으면 그 달, 없으면 첫 열이 속한 달이에요
+    for (const today of TODAYS) {
+      const w = heatmapWeeks(today)
+      const label = heatmapMonthLabels(w)[0]
+      if (label === null) continue
+      const key = w[0].find((k) => k.endsWith('-01')) ?? w[0][0]
+      expect(label, today).toBe(`${Number(key.slice(5, 7))}월`)
+    }
     expect(show('2026-12-05')).toBe('. . . 7월 . . . 8월 . . . . 9월 . . . 10월 . . . . 11월 . . . .')
   })
 
@@ -382,6 +390,11 @@ describe('heatmapMonthLabels', () => {
     expect(show('2027-01-01')).toBe('. . . 8월 . . . . 9월 . . . 10월 . . . . 11월 . . . 12월 . . . .')
     // 첫 열이 8월 2일 주이고 다음 이름(9월)이 4열 뒤라서, 첫 열에 그 주의 달(8월)을 적어요
     expect(show('2027-01-27')).toBe('8월 . . . 9월 . . . 10월 . . . . 11월 . . . 12월 . . . 1월 . . . .')
+  })
+
+  it('첫 열에 1일이 들어 있으면 앞 달이 아니라 그 달 이름을 적어요', () => {
+    // 첫 열은 6월 28일 주(6월 28일 ~ 7월 4일)예요. 7월 이름이 빠지지 않아요
+    expect(show('2026-12-20')).toBe('7월 . . . 8월 . . . . 9월 . . . 10월 . . . . 11월 . . . 12월 . . .')
   })
 
   it('마지막 두 열에서 시작하는 달은 적지 않아요', () => {
@@ -445,7 +458,14 @@ describe('heatmapSummary', () => {
 describe('cloudStep', () => {
   it('가장 적은 횟수가 1단계, 가장 많은 횟수가 5단계예요', () => {
     expect([2, 3, 4, 6, 10].map((n) => cloudStep(n, 2, 10))).toEqual([1, 2, 3, 4, 5])
-    expect([2, 3].map((n) => cloudStep(n, 2, 3))).toEqual([1, 5])
+    expect([2, 40].map((n) => cloudStep(n, 2, 40))).toEqual([1, 5])
+  })
+
+  it('가장 많은 횟수가 4배가 안 되면 크기 차이도 그만큼만 둬요', () => {
+    // 한 편 차이(2편과 3편)가 가장 작은 글자와 가장 큰 글자로 벌어지지 않아요
+    expect([2, 3].map((n) => cloudStep(n, 2, 3))).toEqual([1, 2])
+    expect([2, 3, 5].map((n) => cloudStep(n, 2, 5))).toEqual([1, 2, 4])
+    expect([2, 8].map((n) => cloudStep(n, 2, 8))).toEqual([1, 5])
     expect([2, 40].map((n) => cloudStep(n, 2, 40))).toEqual([1, 5])
   })
 

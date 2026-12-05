@@ -181,7 +181,11 @@ export function heatmapMonthLabels(weeks: readonly string[][]): Array<string | n
     return first ? name(first) : null
   })
   const next = labels.findIndex((l) => l !== null)
-  if (weeks.length > 0 && (next === -1 || next >= 4)) labels[0] = name(weeks[0][0])
+  // 첫 열에 1일이 들어 있으면 그 달을, 없으면 첫 열이 속한 달을 적어요.
+  // (1일이 든 첫 열에 앞 달 이름을 적으면, 그 달 이름은 어디에도 나오지 않아요)
+  if (weeks.length > 0 && (next === -1 || next >= 4)) {
+    labels[0] = name(weeks[0].find((key) => key.endsWith('-01')) ?? weeks[0][0])
+  }
   return labels
 }
 
@@ -219,10 +223,14 @@ export function heatmapSummary(
 
 /* ------------------------------ 낱말 구름 ------------------------------ */
 
-/** 글자 크기 단계 1(가장 작음) ~ 5. 횟수의 로그 비율로 나눕니다. 모두 같은 횟수면 가운데(3). */
+/**
+ * 글자 크기 단계 1(가장 작음) ~ 5. 횟수의 로그 비율로 나눕니다. 모두 같은 횟수면 가운데(3).
+ * 가장 많은 횟수가 가장 적은 횟수의 4배가 안 되면 크기 차이도 그만큼만 둡니다.
+ * (2편과 3편처럼 한 편 차이가 가장 작은 글자와 가장 큰 글자로 벌어지지 않게요)
+ */
 export function cloudStep(count: number, min: number, max: number): 1 | 2 | 3 | 4 | 5 {
   if (!(max > min) || !(min > 0)) return 3
-  const t = (Math.log(Math.min(Math.max(count, min), max)) - Math.log(min)) / (Math.log(max) - Math.log(min))
+  const t = (Math.log(Math.min(Math.max(count, min), max)) - Math.log(min)) / Math.log(Math.max(max / min, 4))
   if (!Number.isFinite(t)) return 3
   return (1 + Math.round(t * 4)) as 1 | 2 | 3 | 4 | 5
 }

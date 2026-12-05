@@ -262,7 +262,8 @@ describe('통계: 자주 나오는 낱말', () => {
     const words = wordButtons()
     expect(words.map((el) => el.textContent)).toEqual(['기차', '등대', '바다', '학교'])
     expect(words.map((el) => el.getAttribute('data-count'))).toEqual(['2', '2', '5', '3'])
-    expect(words.map((el) => el.getAttribute('data-step'))).toEqual(['1', '1', '5', '3'])
+    // 가장 많은 횟수(5)가 가장 적은 횟수(2)의 4배가 안 되니 가장 큰 글자까지 키우지는 않아요
+    expect(words.map((el) => el.getAttribute('data-step'))).toEqual(['1', '1', '4', '2'])
     expect(words.map((el) => el.getAttribute('aria-label'))).toEqual([
       '기차, 꿈 2편에 나옴',
       '등대, 꿈 2편에 나옴',

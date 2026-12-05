@@ -716,7 +716,7 @@ function BackupSection({ hasActiveSession, onImported }: { hasActiveSession: boo
           pending ? (
             <div className="stack-sm">
               <p data-testid="settings-import-counts">
-                이 백업에는 꿈 {pending.counts.dreams}개, 훈련 {pending.counts.practice}회, 수면 {pending.counts.sessions}
+                이 백업에는 꿈 {pending.counts.dreams}편, 훈련 {pending.counts.practice}회, 수면 {pending.counts.sessions}
                 회가 들어 있어요.
               </p>
               <p>

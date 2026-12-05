@@ -124,8 +124,14 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
   const { settings, dreams, sessions, activeSession } = useStore()
   const navigate = useNavigate()
   const location = useLocation()
-  const fromDetail = cameFromDetail(location.state)
-  const returnAfterSave = shouldReturnAfterSave(location.state)
+  // 들어온 경로는 화면을 열 때 한 번만 읽어 둡니다. 아침 알림을 누르면 같은 주소가 state 없이
+  // 바꿔치기(replace)되는데, 그래도 처음 들어온 곳(달력 등)으로 돌아가야 하니까요.
+  const [entry] = useState(() => ({
+    fromDetail: cameFromDetail(location.state),
+    returnAfterSave: shouldReturnAfterSave(location.state),
+    afterSaveState: returnStateAfterSave(location.state),
+  }))
+  const { fromDetail, returnAfterSave } = entry
 
   const [boot] = useState(() =>
     bootEditor(dream, { sessions, activeSession }, isNew ? requestedDate(location.state) : null),
@@ -219,7 +225,7 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
     // 수면 모드에서 메모하러 온 경우에는 원래 화면으로 돌아갑니다.
     if (returnAfterSave && window.history.length > 1) navigate(-1)
     // 꿈 달력에서 연 새 기록이면, 상세의 '뒤로' 가 달력으로 돌아가도록 표시를 이어 줍니다.
-    else navigate(dreamPath(saved.id), { replace: true, state: returnStateAfterSave(location.state) })
+    else navigate(dreamPath(saved.id), { replace: true, state: entry.afterSaveState })
   }
 
   const onConfirm = (): void => {

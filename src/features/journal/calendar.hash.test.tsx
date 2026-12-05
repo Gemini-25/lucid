@@ -6,7 +6,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { StrictMode } from 'react'
-import { HashRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { HashRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastHost } from '../../components/ui'
 import { handleHardwareBack } from '../../lib/hardwareBack'
@@ -20,7 +20,16 @@ const TABS = ['/', '/journal', '/more'] as const
 
 function LocationProbe() {
   const location = useLocation()
-  return <output data-testid="location">{location.pathname}</output>
+  const navigate = useNavigate()
+  return (
+    <>
+      <output data-testid="location">{location.pathname}</output>
+      {/* 아침 알림을 누른 것과 같은 동작: 이미 기록 화면이면 같은 주소로 state 없이 바꿔치기해요 (App.tsx 의 open) */}
+      <button type="button" data-testid="probe-morning" onClick={() => navigate('/journal/new', { replace: true })}>
+        알림
+      </button>
+    </>
+  )
 }
 
 function renderHashApp(start: string) {
@@ -368,5 +377,72 @@ describe('꿈 달력 (HashRouter)', () => {
     expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
     expect(screen.getByTestId('journal-search')).toHaveValue('')
     expect(screen.getAllByTestId('dream-card')).toHaveLength(3)
+  })
+
+  it('주소로 바로 연 달력에서 꿈을 열었다 돌아와도, 뒤로 가면 목록으로 나간다 (맴돌지 않는다)', async () => {
+    const user = userEvent.setup()
+    // 앞선 테스트가 남긴 기록 칸으로 우연히 돌아가지 않도록, 바로 앞 칸을 홈으로 둡니다
+    window.location.hash = '#/'
+    seedDream({ date: '2026-12-02', title: '숲속', content: '숲을 걸었다' })
+    renderHashApp('/journal/calendar')
+    await screen.findByTestId('calendar-screen')
+
+    await user.click(day('2026-12-02'))
+    await user.click(screen.getByTestId('dream-card'))
+    expect(await screen.findByTestId('dream-detail')).toBeInTheDocument()
+    await clickBack(user)
+    expect(await screen.findByTestId('calendar-screen')).toBeInTheDocument()
+
+    await clickBack(user)
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    await waitFor(() => expect(path()).toBe('/journal'))
+
+    // 기록 화면에 다녀온 경우도 같아요
+    await user.click(screen.getByTestId('journal-calendar'))
+    await screen.findByTestId('calendar-screen')
+    await clickBack(user)
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+  })
+
+  it('주소로 바로 연 달력에서 기록 화면을 열고 닫은 뒤 뒤로 가도 목록으로 나간다', async () => {
+    const user = userEvent.setup()
+    // 앞선 테스트가 남긴 기록 칸으로 우연히 돌아가지 않도록, 바로 앞 칸을 홈으로 둡니다
+    window.location.hash = '#/'
+    renderHashApp('/journal/calendar')
+    await screen.findByTestId('calendar-screen')
+    await user.click(day('2026-12-03'))
+    await user.click(screen.getByTestId('calendar-add'))
+    expect(await screen.findByTestId('editor-date')).toHaveValue('2026-12-03')
+    await clickBack(user)
+    expect(await screen.findByTestId('calendar-screen')).toBeInTheDocument()
+    await clickBack(user)
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    await waitFor(() => expect(path()).toBe('/journal'))
+  })
+
+  it('달력에서 연 기록 화면에서 아침 알림을 눌러도, 저장 뒤 뒤로 가면 달력으로 돌아온다', async () => {
+    const user = userEvent.setup()
+    seedDream({ title: '학교 복도', content: '시험을 봤다' })
+    renderHashApp('/journal')
+    await screen.findByTestId('journal-screen')
+    const listIdx = idx()
+    await user.click(screen.getByTestId('journal-calendar'))
+    await screen.findByTestId('calendar-screen')
+    await user.click(day('2026-12-01'))
+    await user.click(screen.getByTestId('calendar-add'))
+    expect(await screen.findByTestId('editor-date')).toHaveValue('2026-12-01')
+    await user.type(screen.getByTestId('editor-content'), '숲속을 걸었다')
+
+    await user.click(screen.getByTestId('probe-morning'))
+    // 같은 기록 화면이 그대로 있고, 쓰던 내용과 날짜도 그대로예요
+    expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-01')
+    expect(screen.getByTestId('editor-content')).toHaveValue('숲속을 걸었다')
+
+    await user.click(screen.getByTestId('editor-save'))
+    expect(await screen.findByTestId('dream-detail')).toBeInTheDocument()
+    await clickBack(user)
+    expect(await screen.findByTestId('calendar-screen')).toBeInTheDocument()
+    await waitFor(() => expect(idx()).toBe(listIdx + 1))
+    expect(pressed()).toEqual(['2026-12-01'])
   })
 })

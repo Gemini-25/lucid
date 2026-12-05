@@ -107,8 +107,10 @@ export function CalendarScreen() {
     setMonth(target)
     setSelected(target === thisMonth ? today : null)
   }
+  // 라우터가 만들지 않은 첫 기록(주소로 바로 연 경우)은 key 가 'default' 예요. 그때는 되돌릴 곳이 없으니 목록으로 갑니다.
+  // (history.length 는 줄어들지 않아서, 꿈을 열었다 돌아온 뒤에는 첫 기록인지 알려 주지 못해요)
   const back = (): void => {
-    if (window.history.length > 1) navigate(-1)
+    if (location.key !== 'default') navigate(-1)
     else navigate('/journal', { replace: true })
   }
   // 달력은 기록(history)에 그대로 남겨 두고 꿈을 엽니다. 상세의 '뒤로'·삭제는 기록을 되돌려 이 달력으로 돌아와요.

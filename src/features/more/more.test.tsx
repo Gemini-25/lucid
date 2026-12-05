@@ -483,7 +483,7 @@ describe('SettingsScreen', () => {
 
     const dialog = await screen.findByTestId('confirm-dialog')
     expect(dialog).toHaveTextContent('백업을 가져올까요?')
-    expect(within(dialog).getByTestId('settings-import-counts')).toHaveTextContent(/꿈 2개, 훈련 1회, 수면 0\s*회/)
+    expect(within(dialog).getByTestId('settings-import-counts')).toHaveTextContent(/꿈 2편, 훈련 1회, 수면 0\s*회/)
     // 확인 전에는 아무것도 바뀌지 않아요
     expect(getState().dreams).toHaveLength(1)
     expect(input.value).toBe('')
