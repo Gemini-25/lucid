@@ -155,6 +155,7 @@ export interface Settings {
   morningTime: string
   plan: SleepPlan
   haptics: boolean
+  voiceGuide: boolean
   /** 사용자 지정 MILD 암시 문구 ('' 이면 기본 문구) */
   mildPhrase: string
   /** 내가 자주 꾸는 꿈 신호 */
@@ -199,6 +200,7 @@ export const DEFAULT_SETTINGS: Settings = {
   morningTime: '07:30',
   plan: DEFAULT_PLAN,
   haptics: true,
+  voiceGuide: false,
   mildPhrase: '',
   mySigns: [],
   program: null,

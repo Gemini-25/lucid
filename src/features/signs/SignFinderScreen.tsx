@@ -1,10 +1,282 @@
-import { Screen } from '../../components/ui'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { IconChevron } from '../../components/icons'
+import { Button, Card, EmptyState, Screen, SectionTitle, toast } from '../../components/ui'
+import { formatRelativeDate } from '../../lib/dates'
+import {
+  SIGN_FINDER_MIN_DREAMS,
+  findSignCandidates,
+  type SignCandidate,
+  type SignExample,
+  type SignFinderResult,
+} from '../../lib/signFinder'
+import { actions, useStore } from '../../lib/store'
+import { MY_SIGNS_MAX } from '../../lib/types'
+import { FROM_SIGNS_STATE, dreamPath } from '../journal/journal-utils'
+import './signs.css'
+
+/** 후보 카드 한 장에 보여 줄 예시 수 */
+const EXAMPLES_SHOWN = 2
+
+/** 받침에 맞는 목적격 조사를 붙입니다. 한글로 끝나지 않으면 조사 없이 돌려줘요. */
+function withObjectParticle(word: string): string {
+  const code = word.charCodeAt(word.length - 1)
+  if (Number.isNaN(code) || code < 0xac00 || code > 0xd7a3) return `'${word}'`
+  return `'${word}'${(code - 0xac00) % 28 === 0 ? '를' : '을'}`
+}
+
+/** 발췌 안에서 찾은 낱말만 굵게 보여 줍니다. */
+function Excerpt({ text, stem }: { text: string; stem: string }) {
+  const at = text.indexOf(stem)
+  if (at < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, at)}
+      <strong className="signs-hit">{stem}</strong>
+      {text.slice(at + stem.length)}
+    </>
+  )
+}
+
+function CandidateCard({
+  candidate,
+  onAdd,
+  onIgnore,
+  onOpen,
+}: {
+  candidate: SignCandidate
+  onAdd: (stem: string) => void
+  onIgnore: (stem: string) => void
+  onOpen: (example: SignExample) => void
+}) {
+  const { stem } = candidate
+  return (
+    <li data-testid="sign-finder-candidate" data-stem={stem}>
+      <Card>
+        <div className="signs-head">
+          <h2 className="signs-word" data-testid="sign-finder-word">
+            {stem}
+          </h2>
+          <span className="small muted" data-testid="sign-finder-count">
+            꿈 {candidate.count}편에 나왔어요
+          </span>
+        </div>
+        <div className="signs-examples">
+          {candidate.examples.slice(0, EXAMPLES_SHOWN).map((example) => (
+            <button
+              key={example.dreamId}
+              type="button"
+              className="signs-example"
+              data-testid="sign-finder-example"
+              onClick={() => onOpen(example)}
+            >
+              <span className="signs-example-text">
+                <span className="tiny faint">{formatRelativeDate(example.date)}</span>
+                <span className="signs-excerpt">
+                  <Excerpt text={example.text} stem={stem} />
+                </span>
+              </span>
+              <IconChevron />
+            </button>
+          ))}
+        </div>
+        <div className="signs-actions">
+          <Button
+            size="sm"
+            aria-label={`'${stem}' 내 꿈 신호에 추가`}
+            data-testid="sign-finder-add"
+            onClick={() => onAdd(stem)}
+          >
+            내 꿈 신호에 추가
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`'${stem}' 관심 없음`}
+            data-testid="sign-finder-ignore"
+            onClick={() => onIgnore(stem)}
+          >
+            관심 없음
+          </Button>
+        </div>
+      </Card>
+    </li>
+  )
+}
+
+/** 꿈이 모자랄 때: 몇 편이 더 필요한지 알려 줍니다. */
+function notEnoughText(analyzed: number): string {
+  if (analyzed <= 0) {
+    return `아직 적어 둔 꿈이 없어요. 꿈이 ${SIGN_FINDER_MIN_DREAMS}편 모이면 되풀이되는 낱말을 찾아볼 수 있어요.`
+  }
+  const need = SIGN_FINDER_MIN_DREAMS - analyzed
+  return `되풀이되는 낱말을 찾으려면 꿈이 ${SIGN_FINDER_MIN_DREAMS}편은 있어야 해요. 지금 ${analyzed}편이니 ${need}편만 더 적어 주세요.`
+}
+
+/** 후보가 없을 때의 안내. 찾은 낱말을 이미 다 처리한 경우와 아직 못 찾은 경우를 나눠 말합니다. */
+function noneText(result: SignFinderResult): { title: string; description: string } {
+  const { covered, dismissed, analyzed } = result
+  if (covered + dismissed === 0) {
+    return {
+      title: '아직 되풀이되는 낱말을 찾지 못했어요',
+      description: `최근 꿈 ${analyzed}편을 살펴봤지만 여러 편에 되풀이되는 낱말이 눈에 띄지 않았어요. 꿈이 더 쌓이면 다시 찾아볼게요. 떠오르는 꿈 신호가 있다면 설정에서 직접 적어 둘 수도 있어요.`,
+    }
+  }
+  const handled =
+    covered > 0 && dismissed > 0
+      ? "찾은 낱말은 모두 내 꿈 신호에 들어 있거나 '관심 없음'으로 넘겼어요."
+      : covered > 0
+        ? '찾은 낱말은 모두 이미 내 꿈 신호에 들어 있어요.'
+        : "찾은 낱말은 모두 '관심 없음'으로 넘겼어요."
+  return {
+    title: '새로 찾은 낱말이 없어요',
+    description: `${handled} 꿈이 더 쌓이면 다시 찾아볼게요.`,
+  }
+}
 
 /** 꿈 신호 찾기 (/more/signs) — 일기에 되풀이되는 낱말을 찾아 꿈 신호 후보로 보여 줍니다. */
 export function SignFinderScreen() {
+  const { dreams, settings } = useStore()
+  const navigate = useNavigate()
+  const { mySigns, ignoredSigns } = settings
+  const [ignoredOpen, setIgnoredOpen] = useState(false)
+  const ignoredListId = useId()
+
+  const result = useMemo(
+    () => findSignCandidates(dreams, { mySigns, ignored: ignoredSigns }),
+    [dreams, mySigns, ignoredSigns],
+  )
+  const { candidates } = result
+
+  // 화면에 보여 준 후보는 '본 것' 으로 기억해 둡니다. (홈의 안내 카드를 다시 띄우지 않기 위함)
+  // 후보 목록이 실제로 달라졌을 때만 다시 부르도록 낱말을 이어 붙인 글을 기준으로 삼아요.
+  const stemsKey = candidates.map((c) => c.stem).join('\n')
+  useEffect(() => {
+    if (stemsKey !== '') actions.markSignCandidatesSeen(stemsKey.split('\n'))
+  }, [stemsKey])
+
+  /** 가장 최근에 넘긴 낱말이 위로 오게 보여 줍니다. */
+  const ignoredShown = useMemo(() => [...ignoredSigns].reverse(), [ignoredSigns])
+
+  const add = (stem: string): void => {
+    if (actions.addMySign(stem)) {
+      toast(`${withObjectParticle(stem)} 내 꿈 신호에 추가했어요`)
+    } else {
+      toast(`내 꿈 신호는 최대 ${MY_SIGNS_MAX}개까지 넣을 수 있어요. 설정에서 하나를 지우고 다시 추가해 주세요.`)
+    }
+  }
+
+  const ignore = (stem: string): void => {
+    actions.ignoreSign(stem)
+    toast(`${withObjectParticle(stem)} 넘겼어요. 아래에서 되돌릴 수 있어요.`)
+  }
+
+  const restore = (stem: string): void => {
+    actions.unignoreSign(stem)
+    toast(`${withObjectParticle(stem)} 되돌렸어요`)
+  }
+
+  const openDream = (example: SignExample): void => {
+    navigate(dreamPath(example.dreamId), { state: FROM_SIGNS_STATE })
+  }
+
+  const none = noneText(result)
+
   return (
-    <Screen title="꿈 신호 찾기" back="/more" noTabBar testId="sign-finder-screen">
-      <div />
+    <Screen title="꿈 신호 찾기" back noTabBar testId="sign-finder-screen">
+      <div className="signs-intro" data-testid="sign-finder-intro">
+        <p className="muted">
+          꿈에 자주 나오는 사람, 장소, 상황은 꿈 신호가 될 수 있어요. 미리 알아 두면 꿈속에서 알아차리기 쉬워지고,
+          MILD를 할 때 그대로 쓸 수 있어요. 여기서는 내 꿈 일기에서 여러 편에 되풀이되는 낱말을 찾아 보여 드려요.
+        </p>
+        <p className="small faint">
+          앱은 낱말을 기계적으로 셀 뿐이라 뜻 없는 낱말이 섞일 수 있어요. 그런 낱말은 '관심 없음'으로 넘겨 주세요.
+        </p>
+      </div>
+
+      {!result.enough ? (
+        <div data-testid="sign-finder-not-enough">
+          <EmptyState
+            emoji="📖"
+            title="꿈을 조금 더 모아 볼까요?"
+            description={notEnoughText(result.analyzed)}
+            action={
+              <div className="signs-empty-actions">
+                <Button onClick={() => navigate('/journal/new')} data-testid="sign-finder-write">
+                  꿈 기록하기
+                </Button>
+                <Button variant="ghost" onClick={() => navigate('/more/settings')} data-testid="sign-finder-manual">
+                  직접 적어 두기
+                </Button>
+              </div>
+            }
+          />
+        </div>
+      ) : candidates.length === 0 ? (
+        <div data-testid="sign-finder-none" data-handled={result.covered + result.dismissed > 0 ? 'true' : 'false'}>
+          <EmptyState emoji="🔍" title={none.title} description={none.description} />
+        </div>
+      ) : (
+        <section className="stack-sm">
+          <SectionTitle>찾은 낱말</SectionTitle>
+          <ul className="signs-list" data-testid="sign-finder-list">
+            {candidates.map((candidate) => (
+              <CandidateCard
+                key={candidate.stem}
+                candidate={candidate}
+                onAdd={add}
+                onIgnore={ignore}
+                onOpen={openDream}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {ignoredShown.length > 0 ? (
+        <section className="signs-ignored" data-testid="sign-finder-ignored">
+          <button
+            type="button"
+            className="signs-ignored-toggle"
+            aria-expanded={ignoredOpen}
+            aria-controls={ignoredOpen ? ignoredListId : undefined}
+            data-testid="sign-finder-ignored-toggle"
+            onClick={() => setIgnoredOpen((open) => !open)}
+          >
+            <span className="grow">관심 없음으로 넘긴 낱말 {ignoredShown.length}개</span>
+            <IconChevron />
+          </button>
+          {ignoredOpen ? (
+            <ul id={ignoredListId} className="signs-ignored-list" data-testid="sign-finder-ignored-list">
+              {ignoredShown.map((stem) => (
+                <li key={stem} className="signs-ignored-item" data-testid="sign-finder-ignored-item" data-stem={stem}>
+                  <span className="grow signs-ignored-word">{stem}</span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`'${stem}' 되돌리기`}
+                    data-testid="sign-finder-restore"
+                    onClick={() => restore(stem)}
+                  >
+                    되돌리기
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
+      {result.enough ? (
+        <div className="signs-mine">
+          <span className="small muted" data-testid="sign-finder-my-count">
+            내 꿈 신호 {mySigns.length}/{MY_SIGNS_MAX}개
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => navigate('/more/settings')} data-testid="sign-finder-settings">
+            설정에서 보기
+          </Button>
+        </div>
+      ) : null}
     </Screen>
   )
 }

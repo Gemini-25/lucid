@@ -2,7 +2,7 @@
  * MILD (기억 유도법) 안내: 꿈 떠올리기 → 꿈 신호 찾기 → 다짐 반복 → 장면 그리기 → 마무리.
  * 잠들기 직전이나 WBTB 알람으로 깬 직후에 합니다.
  */
-import { useCallback, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IconCheck, IconEdit } from '../../components/icons'
 import { Button, Card, Chip, Field, Modal, ProgressBar, Screen, SectionTitle, toast } from '../../components/ui'
@@ -11,7 +11,7 @@ import { formatRelativeDate } from '../../lib/dates'
 import { hapticTap } from '../../lib/platform'
 import { actions, useStore } from '../../lib/store'
 import type { DreamEntry } from '../../lib/types'
-import { CompletionView, NightDoneFooter, StepIndicator } from './parts'
+import { CompletionView, NightDoneFooter, StepIndicator, VoiceHint, VoiceToggle } from './parts'
 import {
   completeNightPractice,
   elapsedSeconds,
@@ -21,6 +21,8 @@ import {
   useKeepAwake,
   usePracticeFrom,
 } from './shared'
+import { useVoiceGuide } from './useVoiceGuide'
+import { STEP_VOICE_DELAY_MS, mildVoiceLine, type MildRecallVariant } from './voiceScript'
 import './practice.css'
 
 const STEP_TITLES = ['꿈 떠올리기', '꿈 신호 찾기', '다짐 반복', '장면 그리기', '마무리'] as const
@@ -73,6 +75,16 @@ export function MildScreen() {
   }, [settings.mySigns, dream])
   const chosen = selected.filter((s) => signs.includes(s))
   const phrase = intentionPhrase(settings.mildPhrase)
+
+  // 단계에 들어설 때마다 그 단계의 안내를 읽어 줍니다. 단계를 떠나거나, 문구를 고치거나, 마치면 바로 멈춰요.
+  // (되뇐 횟수를 세거나 다짐을 대신 되뇌어 주지는 않습니다. 되뇌는 것은 하는 사람의 몫이에요.)
+  const voice = useVoiceGuide()
+  const variant: MildRecallVariant = from === 'wbtb' ? 'wbtb' : dream ? 'dream' : 'none'
+  useEffect(() => {
+    if (done || editing) return
+    void voice.say(mildVoiceLine(step, variant, phrase), { delayMs: STEP_VOICE_DELAY_MS })
+    return () => voice.stop()
+  }, [step, done, editing, variant, phrase, voice])
 
   const toggleSign = (sign: string): void => {
     setSelected((prev) => (prev.includes(sign) ? prev.filter((s) => s !== sign) : [...prev, sign]))
@@ -156,11 +168,13 @@ export function MildScreen() {
       title="MILD"
       // 첫 단계에서는 화면을 나가고, 그 뒤로는 이전 단계로 돌아갑니다. (기기의 뒤로 가기도 똑같이 동작해요)
       back={step > 0 ? () => setStep((s) => Math.max(0, s - 1)) : true}
+      right={voice.usable ? <VoiceToggle voice={voice} /> : undefined}
       noTabBar
       testId="mild-screen"
       footer={footer}
     >
       <StepIndicator current={step} total={STEP_TITLES.length} title={STEP_TITLES[step]} />
+      {step === 0 || voice.state === 'failed' ? <VoiceHint voice={voice} center /> : null}
 
       {step === 0 && (
         <div className="stack-lg fade-in" data-testid="mild-step-recall">

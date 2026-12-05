@@ -142,6 +142,7 @@ export function sanitizeSettings(raw: unknown): Settings {
     morningTime: isHHMM(o.morningTime) ? o.morningTime : d.morningTime,
     plan: sanitizePlan(o.plan),
     haptics: bool(o.haptics, d.haptics),
+    voiceGuide: bool(o.voiceGuide, d.voiceGuide),
     mildPhrase: str(o.mildPhrase, 120).trim(),
     mySigns: cleanList(o.mySigns, MY_SIGNS_MAX, SIGN_MAX_LEN),
     program: sanitizeProgram(o.program),

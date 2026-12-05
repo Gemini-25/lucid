@@ -47,6 +47,8 @@ export interface SignFinderResult {
 export interface SignFinderOptions {
   mySigns: readonly string[]
   ignored: readonly string[]
+  /** 돌려줄 후보 수 (기본 SIGN_FINDER_MAX_CANDIDATES) */
+  max?: number
 }
 
 /** 이보다 적은 편수로는 찾지 않습니다. */
@@ -281,7 +283,7 @@ const STOP = new Set(
     꿈속 꿈결 잠결 자각몽 자각 악몽 루시드 루시드드림 현실 일기 꿈일기 기록 줄거리 스토리 배경 등장
     꿈임 꿈인 꿈이 꿈인지 꿈인걸 꿈에서 꿈이라
     생각 느낌 기분 기억 마음 감정 정신 의식 상태 상황 분위기 장면 모습 모양 내용 이유 원인 방법 문제 결과
-    의미 사실 진짜 가짜 정말 실제 존재 이야기 얘기 소리 시작 종류 방향 위치 장소 공간 정도 경우 대신 덕분
+    의미 사실 진짜 가짜 정말 실제 존재 이야기 얘기 소리 시작 종류 방향 위치 장소 공간 정도 경우 대신 덕분 부분
     순간 다음 처음 마지막 때문 사이 동안 이후 이전 직후 직전 도중 중간 나중 동시 한참 한동안 오랜만 잠시 잠깐
     오늘 어제 내일 그제 모레 아침 저녁 새벽 밤중 한밤중 오전 오후 주말 평일 요즘 최근 예전 옛날 과거 미래
     현재 당시 그때 이때 그날 이날 다음날 전날 올해 작년 내년 이번 저번 지난번 다음번 하루 이틀 며칠 매일 매번
@@ -296,7 +298,9 @@ const STOP = new Set(
     한번 두번 여러번 큰일 별일 잘못 최고 최소한 마찬가지 한편 반면 그밖 그외 이외 그중 이상 이하 이내
     깨끗 따뜻 뚜렷 느긋 어렴풋 곰곰 일일 틈틈 일찍 멀찍 똑바 그대 제대 억지 의외 대체 절대 저절 때때
     차례 거꾸 함부 도대체 도망 스스 언젠가 원래 보통 가끔 점점 자꾸 일단 우선 먼저 드디어 마침내 그만
-    앞으로 마음속 머릿속 기억속 가슴속 눈앞
+    앞으로 마음속 머릿속 기억속 가슴속 눈앞 그대로 제대로 이대로 저대로 마음대로 제멋대로 멋대로 뜻대로
+    따로 새로 주로 바로 별로 다행 최악 순식간 한순간 금방 당연 비슷 여전 대단 굉장 엄청 상당 완벽 충분
+    가득 잔뜩 온통 전혀 도저히 차라리 오히려 어쩌면 아마도 혹시 과연 설마 물론 결코 그다지 워낙
     나가 나오 떠나 지나 만나 끝나 빛나 혼나 화나 신나 겁나 어긋나 드러나 나타나 일어나 깨어나 태어나 벗어나
     살아나 물러나 달아나 생각나 기억나 건너 다가 다녀 꺼내 보내 끝내 지내 빼내 나서 아니
     올라 따라 골라 몰라 달라 놀라 잘라 발라 말라 갈라
@@ -507,7 +511,7 @@ const MOTION_AUX_RE = /(갔|왔|가서|와서|가는|오는|가고|오고|가니
 
 const TOKEN_RE = /[가-힣]+/g
 /** 풀어쓴 자모(NFD)가 섞여 있는지 */
-const JAMO_RE = /[ᄀ-ᇿ]/
+const JAMO_RE = /[\u1100-\u11ff]/
 
 interface StemStat {
   /** 쓰인 꼴의 비트 묶음 */
@@ -755,15 +759,21 @@ function excerptAt(text: string, start: number, len: number): string {
   return `${cutBefore ? '…' : ''}${body}${cutAfter ? '…' : ''}`
 }
 
+/** 제목처럼 낱말만 덩그러니 있는 줄보다, 앞뒤 글이 있는 줄을 먼저 고릅니다. */
+const EXAMPLE_MIN_CONTEXT = 6
+
 function exampleFor(analysis: Analysis, item: Found, doc: number): SignExample | null {
   const text = analysis.texts[doc]
   const dream = analysis.dreams[doc]
+  let fallback: string | null = null
   TOKEN_RE.lastIndex = 0
   for (let m = TOKEN_RE.exec(text); m !== null; m = TOKEN_RE.exec(text)) {
     if (!item.tokens.has(m[0])) continue
-    return { dreamId: dream.id, date: dream.date, text: excerptAt(text, m.index, m[0].length) }
+    const excerpt = excerptAt(text, m.index, m[0].length)
+    if (excerpt.length >= m[0].length + EXAMPLE_MIN_CONTEXT) return { dreamId: dream.id, date: dream.date, text: excerpt }
+    if (fallback === null) fallback = excerpt
   }
-  return null
+  return fallback === null ? null : { dreamId: dream.id, date: dream.date, text: fallback }
 }
 
 function toCandidate(analysis: Analysis, item: Found): SignCandidate {
@@ -796,6 +806,7 @@ let lastResult: {
   analysis: Analysis
   mySigns: readonly string[]
   ignored: readonly string[]
+  max: number
   result: SignFinderResult
 } | null = null
 
@@ -813,9 +824,11 @@ export function findSignCandidates(dreams: readonly DreamEntry[], opts: SignFind
   const analysis = lastAnalysis.analysis
   const mySigns = Array.isArray(opts?.mySigns) ? opts.mySigns : []
   const ignored = Array.isArray(opts?.ignored) ? opts.ignored : []
+  const max = typeof opts?.max === 'number' && opts.max > 0 ? Math.floor(opts.max) : SIGN_FINDER_MAX_CANDIDATES
   if (
     lastResult !== null &&
     lastResult.analysis === analysis &&
+    lastResult.max === max &&
     sameList(lastResult.mySigns, mySigns) &&
     sameList(lastResult.ignored, ignored)
   ) {
@@ -843,10 +856,10 @@ export function findSignCandidates(dreams: readonly DreamEntry[], opts: SignFind
         result.covered++
         continue
       }
-      if (result.candidates.length < SIGN_FINDER_MAX_CANDIDATES) result.candidates.push(toCandidate(analysis, item))
+      if (result.candidates.length < max) result.candidates.push(toCandidate(analysis, item))
     }
   }
-  lastResult = { analysis, mySigns: [...mySigns], ignored: [...ignored], result }
+  lastResult = { analysis, mySigns: [...mySigns], ignored: [...ignored], max, result }
   return result
 }
 

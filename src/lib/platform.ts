@@ -9,11 +9,18 @@ import { getState } from './store'
 export const isNative: boolean = Capacitor.isNativePlatform()
 
 /** android/app/src/main/java/com/lucid/dreamapp/LucidNativePlugin.java 에 구현된 로컬 플러그인 */
-interface LucidNativePlugin {
+export interface LucidNativePlugin {
   keepAwake(): Promise<void>
   allowSleep(): Promise<void>
+  /** available: TTS 엔진에 연결됨 · korean: 기기 안에 설치된 한국어 음성으로 바로 읽을 수 있음 */
+  ttsStatus(): Promise<{ available: boolean; korean: boolean }>
+  /** 끝까지 읽었을 때만 completed=true. 아니면 reason 에 까닭이 담깁니다 (lib/tts.ts 참고). */
+  ttsSpeak(options: { text: string }): Promise<{ completed: boolean; reason?: string }>
+  ttsStop(): Promise<void>
+  ttsOpenSettings(): Promise<{ opened: boolean }>
 }
-const LucidNative = registerPlugin<LucidNativePlugin>('LucidNative')
+/** registerPlugin 은 이름마다 한 번만 부를 수 있어서, 음성 안내(lib/tts.ts)도 이 객체를 가져다 씁니다. */
+export const LucidNative = registerPlugin<LucidNativePlugin>('LucidNative')
 
 /** 화면 꺼짐 방지 켜기/끄기 (안내 세션 진행 중에 사용) */
 export async function setKeepAwake(on: boolean): Promise<void> {

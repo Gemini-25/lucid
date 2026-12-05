@@ -1,9 +1,50 @@
 /** 훈련 화면들이 함께 쓰는 작은 화면 조각 */
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { IconCheck } from '../../components/icons'
+import { IconCheck, IconSound } from '../../components/icons'
 import { Button } from '../../components/ui'
+import { actions } from '../../lib/store'
 import { useArmed, type PracticeFrom } from './shared'
+import type { VoiceGuide } from './useVoiceGuide'
+
+/**
+ * 헤더 오른쪽의 음성 안내 켜기/끄기. 설정 화면의 스위치와 같은 값을 바꿉니다.
+ * 한국어 음성이 있는 기기에서만 보여요.
+ */
+export function VoiceToggle({ voice }: { voice: VoiceGuide }) {
+  if (!voice.usable) return null
+  const on = voice.state !== 'off'
+  return (
+    <button
+      type="button"
+      className={on ? 'icon-btn practice-voice practice-voice-on' : 'icon-btn practice-voice'}
+      aria-label="음성 안내"
+      aria-pressed={on}
+      data-testid="voice-toggle"
+      onClick={() => actions.updateSettings({ voiceGuide: !on })}
+    >
+      <IconSound />
+    </button>
+  )
+}
+
+/** 음성 안내를 켜 두었는데 지금은 쓸 수 없을 때만 보이는 한 줄 */
+export function VoiceHint({ voice, center }: { voice: VoiceGuide; center?: boolean }) {
+  const text =
+    voice.state === 'no-korean'
+      ? '이 휴대폰에서 한국어 음성을 찾지 못해, 음성 없이 평소처럼 안내해요. 설정의 ‘음성 안내’에서 확인할 수 있어요.'
+      : voice.state === 'unsupported'
+        ? '이 환경에서는 음성 안내를 쓸 수 없어, 음성 없이 평소처럼 안내해요.'
+        : voice.state === 'failed'
+          ? '음성이 나오지 않아, 음성 없이 평소처럼 안내하고 있어요.'
+          : null
+  if (text === null) return null
+  return (
+    <p className={center ? 'tiny muted center' : 'tiny muted'} data-testid="voice-hint">
+      {text}
+    </p>
+  )
+}
 
 /** 단계 표시: 점 + "2 / 5 · 단계 이름" */
 export function StepIndicator({ current, total, title }: { current: number; total: number; title?: string }) {

@@ -31,7 +31,9 @@ import { onAppResume } from '../../lib/platform'
 import { RC_DAYS_AHEAD } from '../../lib/schedule'
 import { actions, useStore } from '../../lib/store'
 import { resyncAll } from '../../lib/sync'
+import { openTtsSettings, speak, stopSpeaking } from '../../lib/tts'
 import { LIMITS, MY_SIGNS_MAX, type CueVolume, type Settings } from '../../lib/types'
+import { useVoiceDevice, type VoiceDevice } from '../practice/useVoiceGuide'
 import './more.css'
 
 type ExactPermission = 'granted' | 'denied'
@@ -512,6 +514,91 @@ function MildPhraseSection({ saved }: { saved: string }) {
   )
 }
 
+/* ------------------------------ 음성 안내 (진동 구역 다음에 놓입니다) ------------------------------ */
+
+/** 들어 보기에서 읽는 문장 (둘째 문장은 SSILD 의 시각 안내와 같아요) */
+const VOICE_SAMPLE = '음성 안내는 이런 목소리로 들려요. 감은 눈 뒤의 어둠을 그저 바라보세요.'
+
+const VOICE_STATUS_TEXT: Record<VoiceDevice, string> = {
+  checking: '음성을 확인하고 있어요',
+  ready: '이 휴대폰의 한국어 음성으로 읽어 드려요. 소리 크기는 미디어 음량을 따라가요.',
+  'no-korean':
+    '이 휴대폰에 설치된 한국어 음성을 찾지 못했어요. 휴대폰의 음성 설정에서 한국어 음성을 내려받고 돌아오면 다시 확인해요. 그때까지 훈련은 지금처럼 소리와 진동, 화면 글자로 안내해요.',
+  unsupported: '이 환경에서는 음성 안내를 쓸 수 없어요. 훈련은 지금처럼 소리와 진동, 화면 글자로 안내해요.',
+}
+
+function VoiceSection({ enabled }: { enabled: boolean }) {
+  const device = useVoiceDevice()
+  const [playing, setPlaying] = useState(false)
+  const seq = useRef(0)
+  /** 지금 들어 보는 중인 요청의 번호 (없으면 null). 멈춘 뒤에 늦게 도착한 결과를 걸러 냅니다. */
+  const sample = useRef<number | null>(null)
+
+  const stopSample = useCallback((): void => {
+    if (sample.current === null) return
+    sample.current = null
+    stopSpeaking()
+  }, [])
+
+  // 화면을 떠나면 들어 보던 소리를 멈춥니다.
+  useEffect(() => stopSample, [stopSample])
+
+  const listen = async (): Promise<void> => {
+    if (sample.current !== null) {
+      // 멈추기: 엔진의 대답을 기다리지 않고 바로 버튼을 되돌립니다.
+      stopSample()
+      setPlaying(false)
+      return
+    }
+    const mine = ++seq.current
+    sample.current = mine
+    setPlaying(true)
+    const outcome = await speak(VOICE_SAMPLE)
+    if (sample.current !== mine) return
+    sample.current = null
+    setPlaying(false)
+    if (outcome === 'failed') toast('음성을 읽지 못했어요. 휴대폰의 음성 설정을 확인해 주세요.')
+  }
+
+  const openSettings = async (): Promise<void> => {
+    const opened = await openTtsSettings()
+    if (!opened) toast('음성 설정을 열지 못했어요. 휴대폰 설정에서 음성으로 읽어 주기(TTS) 항목을 찾아 주세요.')
+  }
+
+  return (
+    <Section title="음성 안내" testId="settings-voice">
+      <ToggleRow
+        title="눈 감고 듣는 음성 안내"
+        description="MILD, SSILD, 소리 신호 훈련의 안내 문장을 휴대폰 음성으로 읽어 드려요"
+        checked={enabled}
+        onChange={(voiceGuide) => actions.updateSettings({ voiceGuide })}
+        testId="settings-voice-toggle"
+      />
+      <p
+        className={enabled && device === 'no-korean' ? 'small more-danger-text' : 'small muted'}
+        data-testid="settings-voice-status"
+      >
+        {VOICE_STATUS_TEXT[device]}
+      </p>
+      {device === 'ready' ? (
+        <Button variant="secondary" data-testid="settings-voice-test" onClick={() => void listen()}>
+          {playing ? '멈추기' : '들어 보기'}
+        </Button>
+      ) : null}
+      {device === 'no-korean' ? (
+        <Button variant="secondary" data-testid="settings-voice-open" onClick={() => void openSettings()}>
+          휴대폰 음성 설정 열기
+        </Button>
+      ) : null}
+      {device === 'ready' || device === 'no-korean' ? (
+        <p className="tiny faint">
+          목소리는 휴대폰에 설치된 음성 엔진에 따라 달라요. 인터넷이 필요한 음성은 쓰지 않아요.
+        </p>
+      ) : null}
+    </Section>
+  )
+}
+
 /* ------------------------------ 8. 백업 ------------------------------ */
 
 function readFileText(file: File): Promise<string> {
@@ -717,6 +804,8 @@ export function SettingsScreen() {
           testId="settings-haptics-toggle"
         />
       </Section>
+
+      <VoiceSection enabled={settings.voiceGuide} />
 
       <BackupSection hasActiveSession={activeSession !== null} onImported={() => setEpoch((n) => n + 1)} />
       <ResetSection />

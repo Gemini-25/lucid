@@ -17,7 +17,14 @@ import {
 import { formatDate, formatTime } from '../../lib/dates'
 import { actions, useStore } from '../../lib/store'
 import { MOOD_EMOJI, MOOD_LABEL, TECHNIQUE_LABEL } from '../../lib/types'
-import { BACK_TO_LIST, FROM_DETAIL_STATE, UNTITLED, cameFromList, dreamEditPath } from './journal-utils'
+import {
+  BACK_TO_LIST,
+  FROM_DETAIL_STATE,
+  UNTITLED,
+  cameFromList,
+  cameFromSigns,
+  dreamEditPath,
+} from './journal-utils'
 import './journal.css'
 
 function formatStamp(ts: number): string {
@@ -39,17 +46,26 @@ export function DreamDetailScreen() {
   const backToList = (): void => {
     navigate('/journal', cameFromList(location.state) ? BACK_TO_LIST : { replace: true })
   }
+  /**
+   * 뒤로 가기. '꿈 신호 찾기' 에서 예시를 눌러 들어온 꿈이라면 보던 찾기 화면으로 돌아가고,
+   * 그 밖에는 지금까지처럼 목록으로 갑니다.
+   */
+  const goBack = (): void => {
+    if (!cameFromSigns(location.state)) backToList()
+    else if (window.history.length > 1) navigate(-1)
+    else navigate('/more/signs', { replace: true })
+  }
 
   if (!dream) {
     if (deleted) {
       return (
-        <Screen title="꿈 일기" back={backToList} noTabBar testId="dream-detail">
+        <Screen title="꿈 일기" back={goBack} noTabBar testId="dream-detail">
           <div />
         </Screen>
       )
     }
     return (
-      <Screen title="꿈 일기" back={backToList} noTabBar testId="dream-detail">
+      <Screen title="꿈 일기" back={goBack} noTabBar testId="dream-detail">
         <div data-testid="journal-not-found">
           <EmptyState
             emoji="🌫️"
@@ -72,13 +88,13 @@ export function DreamDetailScreen() {
     setDeleted(true)
     actions.deleteDream(dreamId)
     toast('삭제했어요')
-    backToList()
+    goBack()
   }
 
   return (
     <Screen
       title={formatDate(dream.date, true) || '꿈 일기'}
-      back={backToList}
+      back={goBack}
       noTabBar
       className="journal-detail"
       testId="dream-detail"

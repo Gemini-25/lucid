@@ -1,0 +1,212 @@
+/* 꿈 신호 찾기 화면과 홈 카드 전용 스타일 (모든 클래스는 signs- 로 시작합니다) */
+
+.signs-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+/* ------------------------------ 후보 목록 ------------------------------ */
+
+.signs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+/* 낱말과 "꿈 N편" 을 한 줄에. 글씨가 크거나 낱말이 길면 아래로 내려갑니다 */
+.signs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+.signs-word {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.3rem;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.signs-examples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.signs-example {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: transparent;
+  text-align: left;
+  transition: background 0.15s;
+}
+
+.signs-example:active {
+  background: var(--surface-2);
+}
+
+.signs-example > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+.signs-example-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.signs-excerpt {
+  font-size: 0.86rem;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.signs-hit {
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* 버튼 글자는 줄바꿈되지 않으므로, 좁은 화면에서는 버튼을 두 줄로 나눕니다 */
+.signs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.signs-actions > .btn {
+  flex: 1 1 auto;
+}
+
+.signs-empty-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+/* ------------------------------ 넘긴 낱말 ------------------------------ */
+
+.signs-ignored {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+.signs-ignored-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-height: 56px;
+  padding: var(--sp-3) var(--sp-4);
+  border: 0;
+  background: transparent;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-2);
+  text-align: left;
+}
+
+.signs-ignored-toggle:active {
+  background: var(--surface-2);
+}
+
+.signs-ignored-toggle > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+  transition: transform 0.15s;
+}
+
+.signs-ignored-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
+}
+
+.signs-ignored-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+}
+
+.signs-ignored-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-height: 56px;
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.signs-ignored-item:last-child {
+  border-bottom: 0;
+}
+
+.signs-ignored-word {
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------ 내 꿈 신호 줄 ------------------------------ */
+
+.signs-mine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-1) var(--sp-3);
+}
+
+/* ------------------------------ 홈 카드 ------------------------------ */
+
+.signs-home {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+}
+
+.signs-home-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.signs-home-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.signs-home-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}

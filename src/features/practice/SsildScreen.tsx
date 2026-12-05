@@ -10,7 +10,7 @@ import { playSound, playTicks, stopAllSounds } from '../../lib/audio'
 import { formatClock } from '../../lib/dates'
 import { hapticBuzz, hapticSuccess } from '../../lib/platform'
 import { useStore } from '../../lib/store'
-import { CompletionView, NightDoneFooter } from './parts'
+import { CompletionView, NightDoneFooter, VoiceHint, VoiceToggle } from './parts'
 import { leaveNightPractice, recordNightPractice, useArmed, useIdle, useKeepAwake, usePracticeFrom } from './shared'
 import {
   SENSE_HINT,
@@ -21,6 +21,8 @@ import {
   ssildPhaseIndexAt,
   type SsildTimeline,
 } from './timelines'
+import { useVoiceGuide, type VoiceGuide } from './useVoiceGuide'
+import { BELL_CLEAR_MS, SSILD_FINISH_VOICE, ssildVoiceAt } from './voiceScript'
 import './practice.css'
 
 type View = 'intro' | 'run' | 'finish' | 'done'
@@ -46,10 +48,12 @@ const PAUSE_IDLE_MS = 5 * 60_000
 
 function SsildRun({
   timeline,
+  voice,
   onFinished,
   onStop,
 }: {
   timeline: SsildTimeline
+  voice: VoiceGuide
   /** onTime: 제시간에 끝났는지 (앱을 떠났다가 한참 뒤에 돌아와서 끝난 것을 알게 됐다면 false) */
   onFinished: (onTime: boolean) => void
   onStop: () => void
@@ -89,14 +93,26 @@ function SsildRun({
   }, [])
 
   // 단계가 바뀔 때마다 한 번씩: 틱 소리(시각 1, 청각 2, 촉각 3) + 짧은 진동
+  // 음성 안내를 쓰는 동안에는 틱 대신 감각 이름을 말하고(둘을 함께 내지 않아요), 말하지 못했으면 그 자리에서 틱으로 돌아갑니다.
   useEffect(() => {
     if (finished || paused || !phase) return
     if (index <= firedRef.current) return
     firedRef.current = index
     stopTicksRef.current?.()
-    stopTicksRef.current = playTicks(phase.ticks)
+    stopTicksRef.current = null
+    const ticks = (): void => {
+      // 그사이 다음 단계로 넘어갔거나 화면을 떠났다면 울리지 않습니다.
+      if (firedRef.current === index) stopTicksRef.current = playTicks(phase.ticks)
+    }
+    if (!voice.active) ticks()
     void hapticBuzz(120)
-  }, [index, phase, finished, paused])
+    if (!voice.active) return
+    const text = ssildVoiceAt(phase, elapsed)
+    if (text === null) return
+    void voice.say(text).then((result) => {
+      if (result === 'failed') ticks()
+    })
+  }, [index, phase, finished, paused, elapsed, voice])
 
   useEffect(() => {
     if (!finished || finishedRef.current) return
@@ -109,12 +125,15 @@ function SsildRun({
   const togglePause = (): void => {
     const t = Date.now()
     if (pausedAt === null) {
+      voice.stop()
       setPausedAt(t)
       return
     }
     setPausedMs((ms) => ms + Math.max(0, t - pausedAt))
     setPausedAt(null)
     setAnchor(t)
+    // 다시 눈을 감았을 때 어느 감각인지 알 수 있게 한 번 더 알려 줍니다. (아직 알리지 않은 단계는 위의 이펙트가 알려요)
+    if (phase && index <= firedRef.current) void voice.say(SENSE_LABEL[phase.sense])
   }
 
   const remainingSec = Math.ceil((timeline.totalMs - elapsed) / 1000)
@@ -168,7 +187,11 @@ function SsildRun({
         </ProgressRing>
         <p className="muted practice-run-hint">{phase ? SENSE_HINT[phase.sense] : ''}</p>
         <p className="small gold" aria-live="polite">
-          {paused ? '잠시 멈췄어요. 준비되면 계속을 눌러 주세요.' : ' '}
+          {paused
+            ? '잠시 멈췄어요. 준비되면 계속을 눌러 주세요.'
+            : voice.state === 'failed'
+              ? '음성이 나오지 않아 소리와 진동으로 안내하고 있어요.'
+              : ' '}
         </p>
       </div>
     </Screen>
@@ -191,6 +214,7 @@ export function SsildScreen() {
   const loggedRef = useRef(false)
   /** 주기가 제시간에 끝나서, 완료를 누르기 전에 이미 기록을 남겼는지 */
   const [autoRecorded, setAutoRecorded] = useState(false)
+  const voice = useVoiceGuide()
   // 그만하기 자리에 시작 버튼이 다시 나타나므로, 연달아 눌러도 곧바로 다시 시작되지 않게 잠깐 잠가 둡니다.
   const restartArmed = useArmed(stops)
   const canStart = stops === 0 || restartArmed
@@ -212,10 +236,13 @@ export function SsildScreen() {
 
   const handleFinished = useCallback(
     (onTime: boolean) => {
+      voice.stop()
       // 앱을 떠났다가 한참 뒤(예: 다음 날 아침)에 돌아왔을 때 뒤늦게 종이 울리지 않게 합니다.
       if (onTime) {
         playSound('bell')
         void hapticBuzz(400)
+        // 눈을 뜨지 않고 그대로 잠들 수 있게, 종소리가 끝난 뒤에 화면의 마무리 문장을 읽어 줍니다.
+        void voice.say(SSILD_FINISH_VOICE, { delayMs: BELL_CLEAR_MS })
         // 안내대로 완료를 누르지 않고 그대로 잠들어도 기록이 남고, 다시 잠든 것으로 처리되게 합니다.
         if (!loggedRef.current && timeline) {
           loggedRef.current = true
@@ -225,13 +252,14 @@ export function SsildScreen() {
       }
       setView('finish')
     },
-    [timeline, from],
+    [timeline, from, voice],
   )
 
   const handleStop = useCallback(() => {
+    voice.stop()
     setStops((n) => n + 1)
     setView('intro')
-  }, [])
+  }, [voice])
 
   const complete = (): void => {
     if (!timeline) return
@@ -240,12 +268,13 @@ export function SsildScreen() {
       loggedRef.current = true
       recordNightPractice('ssild', Math.round(timeline.totalMs / 1000), from)
     }
+    voice.stop()
     void hapticSuccess()
     if (leaveNightPractice(from, navigate) === 'stay') setView('done')
   }
 
   if (view === 'run' && timeline) {
-    return <SsildRun key={runKey} timeline={timeline} onFinished={handleFinished} onStop={handleStop} />
+    return <SsildRun key={runKey} timeline={timeline} voice={voice} onFinished={handleFinished} onStop={handleStop} />
   }
 
   if (view === 'finish' && timeline) {
@@ -311,6 +340,7 @@ export function SsildScreen() {
     <Screen
       title="SSILD"
       back
+      right={voice.usable ? <VoiceToggle voice={voice} /> : undefined}
       noTabBar
       testId="ssild-screen"
       footer={
@@ -371,10 +401,18 @@ export function SsildScreen() {
       </Card>
 
       <Card variant="gold" tight>
-        <p className="small">
-          눈을 감고 있어도 알 수 있게 소리와 진동으로 알려 드려요. 틱 1번은 시각, 2번은 청각, 3번은 촉각이에요. 모두
-          끝나면 종소리가 울려요.
-        </p>
+        {voice.active ? (
+          <p className="small" data-testid="ssild-voice-note">
+            눈을 감고 있어도 알 수 있게 음성과 진동으로 알려 드려요. 감각이 바뀔 때마다 ‘시각’, ‘청각’, ‘촉각’ 하고 말해
+            주고, 느린 주기의 첫 바퀴에서는 짧은 안내도 함께 읽어요. 모두 끝나면 종소리가 울려요.
+          </p>
+        ) : (
+          <p className="small">
+            눈을 감고 있어도 알 수 있게 소리와 진동으로 알려 드려요. 틱 1번은 시각, 2번은 청각, 3번은 촉각이에요. 모두
+            끝나면 종소리가 울려요.
+          </p>
+        )}
+        <VoiceHint voice={voice} />
         <p className="tiny muted">소리는 미디어 음량을 따라가요. 시작하기 전에 편안한 크기로 맞춰 두세요.</p>
       </Card>
     </Screen>

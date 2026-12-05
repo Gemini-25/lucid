@@ -325,3 +325,13 @@ export const BACK_TO_LIST = { replace: true, state: { restoreList: true } } as c
 export function shouldRestoreList(state: unknown): boolean {
   return typeof state === 'object' && state !== null && (state as { restoreList?: unknown }).restoreList === true
 }
+
+/**
+ * '꿈 신호 찾기' 에서 예시를 눌러 상세로 들어갈 때 넘기는 라우터 state.
+ * 상세에서 뒤로 가면 목록이 아니라 보던 찾기 화면으로 돌아갑니다.
+ */
+export const FROM_SIGNS_STATE = { fromSigns: true } as const
+
+export function cameFromSigns(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as { fromSigns?: unknown }).fromSigns === true
+}

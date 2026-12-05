@@ -14,7 +14,7 @@ import { getNotificationPermission, requestNotificationPermission, sendTestNotif
 import { actions, getState, useStore } from '../../lib/store'
 import { resyncAll } from '../../lib/sync'
 import { CUE_VOLUME_LABEL, type CueVolume } from '../../lib/types'
-import { CompletionView } from './parts'
+import { CompletionView, VoiceHint, VoiceToggle } from './parts'
 import { useArmed, useClose, useKeepAwake, usePracticeFrom } from './shared'
 import {
   CUE_GUIDE_LINES,
@@ -24,6 +24,8 @@ import {
   type CueMode,
   type CueTimeline,
 } from './timelines'
+import { useVoiceGuide, type VoiceGuide } from './useVoiceGuide'
+import { CUE_GUARD_MS, VOICE_FRESH_MS, cueVoiceAt } from './voiceScript'
 import './practice.css'
 
 type View = 'intro' | 'run' | 'done'
@@ -61,6 +63,7 @@ async function ensureNotificationPermission(): Promise<boolean> {
 function CueRun({
   timeline,
   volume,
+  voice,
   startSessionWhenUnguided,
   onSessionSkipped,
   onFinished,
@@ -68,6 +71,7 @@ function CueRun({
 }: {
   timeline: CueTimeline
   volume: CueVolume
+  voice: VoiceGuide
   startSessionWhenUnguided: boolean
   /** 시작하려던 수면 세션을 시작하지 않고 넘어갔을 때 */
   onSessionSkipped: () => void
@@ -81,6 +85,10 @@ function CueRun({
   const sessionCheckedRef = useRef(false)
   const finishedRef = useRef(false)
   const stopCueRef = useRef<(() => void) | null>(null)
+  /** 실제로 신호를 울린 시각 (목소리가 신호와 겹치지 않게 하는 데 씁니다) */
+  const cuePlayedAtRef = useRef(0)
+  /** 이미 읽었거나, 늦어서 건너뛴 마지막 안내 문장 */
+  const spokenRef = useRef<string | null>(null)
   const armed = useArmed('run', 400)
   useKeepAwake(true)
 
@@ -94,6 +102,7 @@ function CueRun({
       stopCueRef.current?.()
       stopCueRef.current = null
       cueFiredRef.current = -1
+      spokenRef.current = null
     }
   }, [])
 
@@ -102,9 +111,24 @@ function CueRun({
     if (finished) return
     if (lastCueIndex < 0 || lastCueIndex <= cueFiredRef.current) return
     cueFiredRef.current = lastCueIndex
+    // 신호는 꿈속에서 다시 듣게 될 소리예요. 어떤 경우에도 목소리가 신호를 덮지 않게, 말하던 것을 먼저 끊습니다.
+    voice.stop()
+    cuePlayedAtRef.current = Date.now()
     stopCueRef.current?.()
     stopCueRef.current = playCue(volume)
-  }, [lastCueIndex, finished, volume])
+  }, [lastCueIndex, finished, volume, voice])
+
+  // 안내 문장은 문장마다 한 번만, 제때일 때만 읽습니다. 앱을 떠났다가 돌아와 이미 늦은 문장이나,
+  // 방금 신호가 울린 직후의 문장은 건너뜁니다. (신호만 울리는 구간에서는 첫 문장 말고는 아무 말도 하지 않아요)
+  useEffect(() => {
+    if (finished) return
+    const next = cueVoiceAt(timeline, elapsed)
+    if (next === null || next.key === spokenRef.current) return
+    spokenRef.current = next.key
+    if (elapsed - next.startMs > VOICE_FRESH_MS) return
+    if (Date.now() - cuePlayedAtRef.current < CUE_GUARD_MS) return
+    void voice.say(next.text)
+  }, [timeline, elapsed, finished, voice])
 
   // 신호만 울리는 구간이 시작되면 (원할 때만) 오늘 밤 수면 세션을 시작합니다. 알람 예약은 sync.ts 가 맡아요.
   useEffect(() => {
@@ -208,6 +232,7 @@ function CueRun({
         {startSessionWhenUnguided ? (
           <p className="tiny faint">안내가 끝나고 신호만 울리기 시작하면 수면 세션이 시작돼요.</p>
         ) : null}
+        {voice.state === 'failed' ? <VoiceHint voice={voice} center /> : null}
       </div>
     </Screen>
   )
@@ -235,6 +260,7 @@ export function CueTrainingScreen() {
   const canStart = stops === 0 || restartArmed
   const previewStopRef = useRef<(() => void) | null>(null)
   const mountedRef = useRef(true)
+  const voice = useVoiceGuide()
   /** 알림 권한을 확인하는 동안 버튼이 다시 눌리지 않게 합니다 */
   const busyRef = useRef(false)
   const loggedRef = useRef(false)
@@ -317,6 +343,7 @@ export function CueTrainingScreen() {
     (durationSec: number) => {
       if (loggedRef.current) return
       loggedRef.current = true
+      voice.stop()
       actions.logPractice('cue-training', durationSec)
       if (getState().activeSession) {
         actions.addSessionTechnique('cue')
@@ -325,13 +352,14 @@ export function CueTrainingScreen() {
         setView('done')
       }
     },
-    [navigate],
+    [navigate, voice],
   )
 
   const handleStop = useCallback(() => {
+    voice.stop()
     setStops((n) => n + 1)
     setView('intro')
-  }, [])
+  }, [voice])
   const handleSessionSkipped = useCallback(() => setSessionSkipped(true), [])
 
   if (view === 'run' && timeline) {
@@ -340,6 +368,7 @@ export function CueTrainingScreen() {
         key={runKey}
         timeline={timeline}
         volume={volume}
+        voice={voice}
         startSessionWhenUnguided={autoSession && !hasSession}
         onSessionSkipped={handleSessionSkipped}
         onFinished={handleFinished}
@@ -396,6 +425,7 @@ export function CueTrainingScreen() {
     <Screen
       title="소리 신호 훈련"
       back
+      right={voice.usable ? <VoiceToggle voice={voice} /> : undefined}
       noTabBar
       testId="cue-screen"
       footer={
@@ -473,6 +503,12 @@ export function CueTrainingScreen() {
       )}
 
       <p className="tiny faint center">편하게 누워서, 소리가 잘 들리는 곳에 휴대폰을 두고 시작하세요.</p>
+      {voice.active ? (
+        <p className="tiny faint center" data-testid="cue-voice-note">
+          안내 문장은 음성으로도 읽어 드려요. 신호만 울리는 구간에서는 시작할 때 한 번만 말해요.
+        </p>
+      ) : null}
+      <VoiceHint voice={voice} center />
     </Screen>
   )
 }
