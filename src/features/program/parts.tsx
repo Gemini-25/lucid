@@ -45,7 +45,7 @@ const WEEKS: readonly ProgramWeek[] = [1, 2]
 export function ProgramOutline() {
   return (
     <section className="stack-sm" data-testid="program-outline">
-      <SectionTitle>{PROGRAM_TEXT.outlineTitle}</SectionTitle>
+      <SectionTitle as="h2">{PROGRAM_TEXT.outlineTitle}</SectionTitle>
       {WEEKS.map((week) => {
         const copy = PROGRAM_WEEKS[week]
         const goals = PROGRAM_WEEK_GOALS[week]
@@ -53,10 +53,10 @@ export function ProgramOutline() {
         const hasWbtb = goals.includes('w2-wbtb')
         return (
           <Card key={week} testId={`program-outline-${week}`}>
-            <div className="row">
-              <Badge>{copy.label}</Badge>
-              <h2 className="h3">{copy.title}</h2>
-            </div>
+            {/* '2주 동안 하는 일' 아래의 카드 제목이라 h3. 주차 표시도 제목에 넣어 '1주차 기록과 관찰' 로 읽혀요. (빈칸은 flex 라 보이지 않아요) */}
+            <h3 className="row">
+              <Badge>{copy.label}</Badge> <span className="h3">{copy.title}</span>
+            </h3>
             <p className="small muted">{copy.description}</p>
             <div className="stack-sm">
               <div className="tiny faint">{PROGRAM_OUTLINE_LABEL.daily}</div>
@@ -87,8 +87,9 @@ export function ProgramOutline() {
 /**
  * '오늘부터 시작' / '내일부터 시작'. 저녁 6시부터 새벽 4시 전까지는 내일부터 시작하기를 먼저 권합니다.
  * Screen 의 footer 나 카드 안에 그대로 넣어 씁니다.
+ * onStart 는 시작하기 바로 전에 부릅니다. (누른 버튼이 사라지므로 새 화면의 제목으로 초점을 옮기라는 표시)
  */
-export function ProgramStartOptions({ now }: { now: number }) {
+export function ProgramStartOptions({ now, onStart }: { now: number; onStart?: () => void }) {
   // 다른 버튼이 있던 자리에 나타나는 일이 많아, 뜬 직후에는 잠깐 잠가 둡니다.
   const armed = useArmed()
   const { today, tomorrow, preferTomorrow } = programStartOptions(now)
@@ -102,6 +103,7 @@ export function ProgramStartOptions({ now }: { now: number }) {
       className="program-hold"
       disabled={!armed}
       onClick={() => {
+        onStart?.()
         actions.startProgram(today)
         toast(PROGRAM_TEXT.startedToday)
       }}
@@ -118,7 +120,10 @@ export function ProgramStartOptions({ now }: { now: number }) {
       variant={preferTomorrow ? 'primary' : 'secondary'}
       className="program-hold"
       disabled={!armed}
-      onClick={() => actions.startProgram(tomorrow)}
+      onClick={() => {
+        onStart?.()
+        actions.startProgram(tomorrow)
+      }}
       data-testid="program-start-tomorrow"
     >
       {PROGRAM_TEXT.startTomorrow}

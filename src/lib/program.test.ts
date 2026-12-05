@@ -521,7 +521,7 @@ describe('buildProgramView: 14일 칸과 요약', () => {
     settings: { rcPerDay: 1 },
     dreams: [
       dream('2026-11-30'), // 시작 전
-      dream('2026-12-01', true), // 1일차 아침: 첫 밤 전이라 요약의 꿈 수에는 들지 않아요 (꿈을 기록한 날로는 셉니다)
+      dream('2026-12-01', true), // 1일차 아침: 첫 밤 전이라 요약의 꿈 수와 꿈을 기록한 날에는 들지 않아요 (1일차의 꿈 일기 칸은 체크돼요)
       dream('2026-12-01'),
       dream('2026-12-03'),
       dream('2026-12-07', true),
@@ -547,8 +547,8 @@ describe('buildProgramView: 14일 칸과 요약', () => {
     expect(view.days.map((c) => c.day)).toEqual(Array.from({ length: 14 }, (_, i) => i + 1))
     // 아직 오지 않은 날(7일 등)의 기록은 미리 세지 않습니다.
     expect(view.days.map((c) => c.tasksDone)).toEqual([1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
-    // 요약의 꿈은 밤 다음 날 아침(2일차~)의 것만, 아직 오지 않은 아침은 빼고 셉니다: 12월 3일 한 편
-    expect(view.weeks[0]).toMatchObject({ dreams: 1, lucidDreams: 0, journalDays: 2, tasksDone: 3, tasksTotal: 14 })
+    // 요약의 꿈과 꿈을 기록한 날은 밤 다음 날 아침(2일차~)의 것만, 아직 오지 않은 아침은 빼고 셉니다: 12월 3일 한 편
+    expect(view.weeks[0]).toMatchObject({ dreams: 1, lucidDreams: 0, journalDays: 1, tasksDone: 3, tasksTotal: 14 })
     expect(view.weeks[1]).toMatchObject({ dreams: 0, lucidDreams: 0, journalDays: 0, tasksDone: 0, tasksTotal: 21 })
   })
 
@@ -560,7 +560,7 @@ describe('buildProgramView: 14일 칸과 요약', () => {
       week: 1,
       startDate: '2026-12-01',
       endDate: '2026-12-07',
-      // 12월 2일 ~ 8일 아침: 3일, 7일(자각몽), 8일
+      // 12월 2일 ~ 8일 아침: 3일, 7일(자각몽), 8일 (꿈을 기록한 날도 이 세 날)
       dreams: 3,
       lucidDreams: 1,
       dreamsFrom: '2026-12-02',
@@ -573,7 +573,7 @@ describe('buildProgramView: 14일 칸과 요약', () => {
       week: 2,
       startDate: '2026-12-08',
       endDate: '2026-12-14',
-      // 12월 9일 ~ 15일 아침: 14일(자각몽), 15일(자각몽)
+      // 12월 9일 ~ 15일 아침: 14일(자각몽), 15일(자각몽) (꿈을 기록한 날도 이 두 날)
       dreams: 2,
       lucidDreams: 2,
       dreamsFrom: '2026-12-09',
@@ -601,7 +601,8 @@ describe('buildProgramView: 현실 확인 목표가 바뀐 경우', () => {
     ])
     const view = viewOf(makeData({ ...weekOne, program, settings: { rcPerDay: 8 } }), dec(9, 12))
     expect(view.days.slice(0, 7).map((c) => c.tasksDone)).toEqual([2, 2, 2, 2, 2, 2, 2])
-    expect(weekEffortText(view.weeks[0], 7)).toBe('꿈을 기록한 날 7/7일 · 마친 할 일 14/14개')
+    // 꿈을 기록한 날은 꿈 수와 같은 아침(12월 2일 ~ 8일)으로 세요. 8일 아침의 꿈은 아직 없어요.
+    expect(weekEffortText(view.weeks[0], 7)).toBe('꿈을 기록한 날 6/7일 · 마친 할 일 14/14개')
     // 오늘은 바뀐 설정을 따릅니다.
     expect(task(view, 'rc').progress).toEqual({ current: 0, target: 8 })
   })
@@ -666,8 +667,9 @@ describe('buildProgramView: 요약의 꿈은 밤 다음 날 아침의 기록', (
       expect(view.phase).toBe('finished')
       expect(view.days[13].tasksDone).toBe(1)
       expect(summaryLine(view.weeks)).toBe('1주차: 꿈 0편 · 자각몽 0회 / 2주차: 꿈 1편 · 자각몽 1회')
-      // 1일차 아침의 꿈(첫 밤 전)은 꿈 수에 들지 않지만, 꿈을 기록한 날로는 셉니다.
-      expect(view.weeks[0].journalDays).toBe(1)
+      // 1일차 아침의 꿈(첫 밤 전)은 꿈 수에도, 꿈을 기록한 날에도 들지 않아요. (1일차의 꿈 일기 칸은 체크돼요)
+      expect(view.weeks.map((w) => w.journalDays)).toEqual([0, 1])
+      expect(view.days[0].tasksDone).toBe(1)
     }
   })
 
@@ -680,8 +682,29 @@ describe('buildProgramView: 요약의 꿈은 밤 다음 날 아침의 기록', (
       ['2026-12-02', '2026-12-08', 2, 1],
       ['2026-12-09', '2026-12-15', 1, 0],
     ])
-    // 꿈을 기록한 날은 그대로 그 주의 날(1~7일차, 8~14일차)로 셉니다.
-    expect(view.weeks.map((w) => w.journalDays)).toEqual([2, 2])
+    // 꿈을 기록한 날도 꿈과 같은 아침(2~8일차, 9~15일차 날짜)으로 셉니다.
+    expect(view.weeks.map((w) => w.journalDays)).toEqual([2, 1])
+  })
+
+  it('꿈을 기록한 날도 꿈과 같은 아침으로 세어, 꿈 수보다 많아지지 않는다', () => {
+    // 1일차 아침의 꿈과 8일차 아침의 자각몽: 1주차는 꿈 1편에 기록한 날 1일, 2주차는 둘 다 0
+    const sparse = viewOf(makeData({ dreams: [dream('2026-12-01'), dream('2026-12-08', true)] }), dec(16, 10))
+    expect(sparse.weeks.map((w) => [w.dreams, w.lucidDreams, w.journalDays])).toEqual([
+      [1, 1, 1],
+      [0, 0, 0],
+    ])
+
+    // 1~14일차에 하루도 빠짐없이 적고, 15일차 아침의 꿈을 적기 전에 결과를 연 경우: 2주차는 6편에 6일
+    const daily = Array.from({ length: 14 }, (_, i) => dream(`2026-12-${String(i + 1).padStart(2, '0')}`))
+    const before = viewOf(makeData({ dreams: daily }), dec(15, 7))
+    expect(before.phase).toBe('finished')
+    expect(before.weeks.map((w) => [w.dreams, w.journalDays])).toEqual([
+      [7, 7],
+      [6, 6],
+    ])
+    for (const week of before.weeks) expect(week.journalDays).toBeLessThanOrEqual(week.dreams)
+    // 할 일 칸(그 주의 날)은 그대로라 14일 모두 꿈 일기가 체크돼요.
+    expect(before.days.every((c) => c.tasksDone >= 1)).toBe(true)
   })
 })
 

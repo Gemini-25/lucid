@@ -727,6 +727,16 @@ describe('findSignCandidates: 제외와 경계', () => {
     expect(result.candidates).toHaveLength(14)
   })
 
+  it("'지영이' 를 넘겼으면 '지영' 으로 합쳐 센 같은 이름도 넘긴 것으로 봐요", () => {
+    const names = oneLiners(['지영이가 왔다.', '지영이랑 놀았다.', '지영이한테 말했다.', '지영이는 웃었다.', '학교에 갔다.', '지영을 봤다.', '지영의 집.', '지영과 걸었다.'])
+    expect(allCandidates(names).map((c) => [c.stem, c.count])).toEqual([['지영', 7]])
+    const result = findSignCandidates(names, { mySigns: [], ignored: ['지영이'], max: 1000 })
+    expect(result.candidates).toEqual([])
+    expect(result.dismissed).toBe(1)
+    // '지영' 으로 넘겨도 마찬가지예요
+    expect(findSignCandidates(names, { mySigns: [], ignored: ['지영'], max: 1000 }).dismissed).toBe(1)
+  })
+
   it('빠진 자리는 다음 후보가 채워요', () => {
     const top = stems(findSignCandidates(dreams, NONE).candidates)
     const next = findSignCandidates(dreams, { mySigns: [top[0]], ignored: [top[1]] })
@@ -1014,6 +1024,17 @@ describe('findSignCandidates: 흔한 맞춤법 실수와 말버릇', () => {
     const first = wind[0].examples[0]
     expect(first.dreamId).toBe('q0')
     expect(first.text.slice(first.at)).toMatch(/^바람이 불었다/)
+    // 앞말에 '가/이/을/를' 이 붙은 '나는' 은 '나다·날다' 동사예요 (소리가 나는 바람에 = 소리가 난 탓에)
+    expect(found(['큰 소리가 나는 바람에 깼다.', '하늘을 나는 바람에 늦었다.', '화가 나는 바람에 소리쳤다.', '바람이 불었다.', '바람을 맞았다.'])).toEqual({})
+    // 꾸미는 말이나 조사 없는 말이 앞에 와도 '나는' 은 동사예요 (기침이 자꾸 나는 바람에, 쾅 소리 나는 바람에)
+    expect(found(['기침이 자꾸 나는 바람에 깼다.', '쾅 소리 나는 바람에 깼다.', '짜증 나는 바람에 소리쳤다.', '하늘을 날았다.', '창밖에 바람이 불었다.'])).toEqual({})
+    expect(found(['기침이 자꾸 나는 바람에 깼다.', '눈물이 계속 나는 바람에 앞이 안 보였다.', '땀이 너무 나는 바람에 옷이 젖었다.', '바람이 불었다.', '바람을 맞았다.'])).toEqual({})
+  })
+
+  it("주어에 붙은 '는'(나는·배는) 뒤나 '날려·흔들' 앞의 '바람에' 는 부는 바람으로 세요", () => {
+    expect(found(['나는 바람에 날려 하늘로 올라갔다.', '배는 바람에 떠밀려 갔다.', '나무는 바람에 흔들렸다.', '바람이 세게 불었다.', '차가운 바람을 맞았다.'])).toEqual({ 바람: 5 })
+    expect(found(['나는 바람에 몸을 맡기고 날았다.', '그녀는 바람에 머리를 맡겼다.', '우리는 바람에 맞서 걸었다.', '바람이 불었다.', '바람을 느꼈다.'])).toEqual({ 바람: 5 })
+    expect(found(['그때 나는 바람에 실려 바다 위를 날았다.', '모자는 바람에 날아갔다.', '꽃잎이 바람에 휩쓸려 갔다.', '바람이 불었다.'])).toEqual({ 바람: 4 })
   })
 
   it("동사·부사 조각(말하였다, 날라가, 붙여 쓴 '집에가 / 같이가')은 내놓지 않아요", () => {
@@ -1071,6 +1092,52 @@ describe('findSignCandidates: 흔한 맞춤법 실수와 말버릇', () => {
     expect(found(['학교였어요. 친구가 있었어요.', '학교에 갔어요. 친구를 만났어요.', '학교였거든요. 친구였거든요.', '학교가 컸어요. 친구는 웃었어요.'])).toEqual({ 학교: 4, 친구: 4 })
     expect(found(['민수에겐 비밀이었다.', '민수한텐 말하지 않았다.', '민수가 웃었다.', '민수를 불렀다.', '민수라고 불렀다.'])).toEqual({ 민수: 5 })
     expect(found(['떡볶이를 먹었다.', '떡볶이가 매웠다.', '그건 떡볶이라고 했다.', '떡볶이에 치즈를 넣었다.'])).toEqual({ 떡볶이: 4 })
+  })
+
+  it("'-기엔 / -다기엔 / -라기엔' 은 명사라는 증거가 아니에요 (잠들기, 믿기, 현실이라기)", () => {
+    expect(found(['잠들기 전에 MILD.', '잠들기 전 현실 확인.', '잠들기 전에 일기를 읽음.', '잠들기 전 명상.', '잠들기엔 이른 시간이었다.'])).toEqual({})
+    expect(found(['잠들기 전에 MILD.', '잠들기 전 명상.', '잠들기에는 일렀다.'])).toEqual({})
+    expect(found(['믿기 힘들 정도로 생생했다.', '믿기 어려웠다.', '믿기엔 너무 진짜 같았다.'])).toEqual({})
+    expect(found(['내가 느끼기엔 진짜 같았다.', '느끼기 힘든 감각.', '느끼기엔 너무 생생했다.', '그걸 느끼기 어려웠다.'])).toEqual({})
+    expect(found(['현실이라기엔 이상했다.', '현실이라기엔 너무 조용했다.', '현실이라기보다 영화 같았다.'])).toEqual({})
+    expect(found(['현실이라기에는 이상했다.', '현실이라기보다 영화 같았다.', '현실이라기에는 조용했다.'])).toEqual({})
+    expect(found(['무섭다기엔 웃겼다.', '무섭다기보다 슬펐다.', '무섭다기에는 귀여웠다.'])).toEqual({})
+    // STOP 에 없는 동사 + '-기엔' 도 증거가 아니에요 (조사 '엔' 을 보고 명사로 보지 않아요)
+    expect(found(['버티기 힘들었다.', '버티기엔 무서웠다.', '버티기 어려웠다.'])).toEqual({})
+    expect(found(['참기 힘들었다.', '참기엔 너무 아팠다.', '참기 어려웠다.'])).toEqual({})
+    // '기' 로 끝나는 진짜 명사는 다른 꼴로 세요
+    expect(found(['비행기엔 아무도 없었다.', '비행기를 탔다.', '비행기에서 내렸다.'])).toEqual({ 비행기: 3 })
+    // '-라기' 로 끝나는 진짜 명사도 남아요
+    expect(found(['해바라기를 봤다.', '해바라기가 가득한 밭.', '해바라기에 물을 줬다.'])).toEqual({ 해바라기: 3 })
+    expect(found(['지푸라기를 잡았다.', '지푸라기가 날렸다.', '지푸라기에 불이 붙었다.'])).toEqual({ 지푸라기: 3 })
+  })
+
+  it("'종이였다 · 콩이였어요' 처럼 받침 + '이' 로 끝나는 두 음절 낱말의 '-였다' 도 세요", () => {
+    expect(found(['종이였다.', '종이에 적었다.', '종이를 찢었다.'])).toEqual({ 종이: 3 })
+    expect(found(['하얀 종이였다.', '종이를 접었다.', '그건 종이였는데 글씨가 움직였다.', '종이에 이름을 적었다.', '종이였음.'])).toEqual({ 종이: 5 })
+    expect(found(['종이예요.', '종이에 적었어요.', '종이를 찢었어요.'])).toEqual({ 종이: 3 })
+    expect(found(['콩이였어요, 우리 강아지.', '콩이가 짖었다.', '콩이를 안았다.'])).toEqual({ 콩이: 3 })
+    expect(found(['그건 놀이였다.', '놀이를 했다.', '놀이였는데 무서웠다.', '놀이에 끼었다.', '놀이였음.'])).toEqual({ 놀이: 5 })
+    // 한 음절 낱말에 '이였' 을 붙인 꼴은 여전히 '집이' 의 증거가 아니에요
+    expect(found(['여긴 우리 집이였음.', '집이랑 똑같았음.', '집이 엄청 컸음.', '집이 무너졌음.'])).toEqual({})
+  })
+
+  it('때를 가리키는 말을 붙여 쓴 꼴(어제밤, 이번주, 그저께 …)도 꿈 신호로 내놓지 않아요', () => {
+    const times = words(`
+      어제밤 어제저녁 어젯저녁 오늘새벽 그날밤 전날밤 이번주 지난주 저번주 다음주 엊그제 새벽녘 한밤 그다음날
+      이번꿈 저번꿈 옛날꿈 꿈내용 그저께 어저께 엊그저께
+    `)
+    for (const w of times) {
+      const topic = (w.charCodeAt(w.length - 1) - 0xac00) % 28 === 0 ? '는' : '은'
+      expect(found([`${w}에 꿈을 꿨다.`, `${w} 꿈은 길었다.`, `${w}의 꿈.`, `${w}${topic} 조용했다.`, `${w}에도 같은 꿈.`]), w).toEqual({})
+    }
+    // 때를 가리키는 말 + 밤·아침·저녁·주말·꿈 … 은 목록에 없어도 걸러요
+    for (const w of words('오늘아침 어제아침 내일아침 오늘저녁 그날저녁 그날아침 다음날밤 어젯새벽 전날저녁 지난주말')) {
+      expect(found([`${w}에 꿈을 꿨다.`, `${w} 꿈은 길었다.`, `${w}의 꿈.`, `${w}도 조용했다.`, `${w}에도 같은 꿈.`]), w).toEqual({})
+    }
+    // '그저께' 는 '그저 + 께' 가 아니에요
+    expect(found(['그저께 꿈.', '그저께도 같은 꿈.', '그저께 본 사람.', '그저 웃었다.', '그저께 일.'])).toEqual({})
+    expect(found(['어저께 꿈.', '어저께도 같은 꿈.', '어저께는 비가 왔다.', '어저 하고 멈췄다.'])).toEqual({})
   })
 
   it("'○○' 와 '○○이' 로 번갈아 쓴 이름은 짧은 쪽으로 합쳐 세요 (센 꿈마다 낱말이 글자 그대로 들어 있게)", () => {
@@ -1151,6 +1218,40 @@ describe('findSignCandidates: 내 꿈 신호와 낱말 단위로 견줘요', () 
     for (const sign of ['아버지', '아버지와 낚시', '운전하는 아버지가', '우리 아버지들', '아버지'.normalize('NFD')]) {
       const result = findSignCandidates(father, { mySigns: [sign], ignored: [], max: 1000 })
       expect(result.candidates, sign).toEqual([])
+      expect(result.covered, sign).toBe(1)
+    }
+    // '콩이랑' 은 '콩 + 이랑' 이 아니라 '콩이 + 랑' 이에요
+    const dog = oneLiners(['콩이가 짖었다.', '콩이를 안았다.', '콩이가 뛰었다.', '콩이를 불렀다.'])
+    const walk = findSignCandidates(dog, { mySigns: ['콩이랑 산책'], ignored: [], max: 1000 })
+    expect(walk.candidates).toEqual([])
+    expect(walk.covered).toBe(1)
+  })
+
+  it("낱말 끝 글자이기도 한 '도·대로' 를 떼어 낸 앞부분은 다른 낱말이라 가리지 않아요 (지하도 ≠ 지하, 경기도 ≠ 경기)", () => {
+    const probes: Array<[string, readonly string[], readonly string[]]> = [
+      ['지하', ['지하에 내려갔다.', '지하로 도망쳤다.', '지하에서 물이 샜다.'], ['지하도', '어두운 지하도']],
+      ['경기', ['경기에서 졌다.', '경기를 보러 갔다.', '경기가 끝나지 않았다.'], ['경기도', '경기도 할머니 댁']],
+      ['광화문', ['광화문에 갔다.', '광화문을 걸었다.', '광화문에서 길을 잃었다.'], ['광화문대로']],
+    ]
+    for (const [word, sentences, signs] of probes) {
+      const dreams = oneLiners(sentences)
+      for (const sign of signs) {
+        const result = findSignCandidates(dreams, { mySigns: [sign], ignored: [], max: 1000 })
+        expect(result.candidates.map((c) => [c.stem, c.count]), sign).toEqual([[word, 3]])
+        expect(result.covered, sign).toBe(0)
+      }
+    }
+    // 낱말 끝에 오지 않는 조사(은/는, 처럼, 까지, 마다, 이라고)는 떼고 견줘요
+    const covers: Array<[string, readonly string[], string]> = [
+      ['엄마', ['엄마가 울었다.', '엄마를 불렀다.', '엄마에게 갔다.'], '엄마는 늘 화가 나 있음'],
+      ['고양이', ['고양이가 말했다.', '고양이를 안았다.', '고양이에게 물렸다.'], '고양이처럼 말하는 사람'],
+      ['고양이', ['고양이가 말했다.', '고양이를 안았다.', '고양이에게 물렸다.'], '고양이까지 말함'],
+      ['선생님', ['선생님이 왔다.', '선생님을 만났다.', '선생님에게 혼났다.'], '선생님마다 얼굴이 없음'],
+      ['선생님', ['선생님이 왔다.', '선생님을 만났다.', '선생님에게 혼났다.'], '선생님이라고 불리는 로봇'],
+    ]
+    for (const [word, sentences, sign] of covers) {
+      const result = findSignCandidates(oneLiners(sentences), { mySigns: [sign], ignored: [], max: 1000 })
+      expect(result.candidates.map((c) => c.stem), sign).not.toContain(word)
       expect(result.covered, sign).toBe(1)
     }
   })

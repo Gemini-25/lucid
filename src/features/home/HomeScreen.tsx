@@ -78,7 +78,12 @@ export function HomeScreen() {
   const stats = useMemo(() => computeStats(data, fromDateKey(today)), [data, today])
   const rcToday = useMemo(() => realityChecksOn(practice, activityDay), [practice, activityDay])
   const latestDreams = useMemo(() => recentDreams(dreams, 3), [dreams])
-  const hasDreamToday = useMemo(() => dreams.some((d) => d.date === activityDay), [dreams, activityDay])
+  // 자정 ~ 새벽 4시에는 달력의 오늘 날짜로 적은 꿈(수면 모드의 '꿈 메모하기' 등)도 '오늘' 의 꿈으로 봅니다.
+  // 바로 아래 '최근 꿈' 에 '오늘' 로 보이는 꿈을 두고 기억나냐고 다시 묻지 않게요. (그 밖의 시간에는 둘이 같은 날이에요)
+  const hasDreamToday = useMemo(
+    () => dreams.some((d) => d.date === activityDay || d.date === today),
+    [dreams, activityDay, today],
+  )
   const practicedToday = useMemo(() => {
     const { start, end } = activityDayRange(activityDay)
     return hasBedtimePractice(practice, start, end)
@@ -90,8 +95,10 @@ export function HomeScreen() {
   const programActive = settings.program !== null && programPhase(settings.program, activityDay) === 'active'
   const rcDone = rcToday >= rcTarget
   // 오늘의 꿈을 적으러 갈 때: 자정 ~ 새벽 4시에는 '오늘'(전날) 날짜로 기록을 열어, 저장하면 바로 위 카드와 루틴에 체크돼요.
+  // 그 '오늘' 의 꿈을 이미 적었다면('하나 더 기록') 날짜를 넘기지 않습니다. 지금 꾼 꿈은 깨어난 날(달력의 오늘)의 것이라,
+  // 전날로 적으면 연속 기록이 끊기고 새벽 4시가 지나 다시 기억나냐고 묻게 돼요.
   const writeDream = (): void => {
-    void navigate('/journal/new', newDreamNavOptions(Date.now()))
+    void navigate('/journal/new', hasDreamToday ? undefined : newDreamNavOptions(Date.now()))
   }
 
   /* ---------------------------- 알림 권한 배너 ---------------------------- */
@@ -368,7 +375,10 @@ export function HomeScreen() {
               >
                 <span className="grow home-row-text">
                   <span className="h3 home-ellipsis">{dreamHeadline(dream)}</span>
-                  <span className="small muted">{formatRelativeDate(dream.date)}</span>
+                  {/* 위의 아침 꿈 카드와 같은 '오늘'(새벽 4시에 바뀌는 하루)로 적어요. 자정을 넘겨 적은 꿈은 달력의 오늘과 견줘요 */}
+                  <span className="small muted">
+                    {formatRelativeDate(dream.date, dream.date > activityDay ? today : activityDay)}
+                  </span>
                 </span>
                 {dream.lucid ? <Badge variant="gold">자각몽</Badge> : null}
                 <IconChevron className="chevron" />

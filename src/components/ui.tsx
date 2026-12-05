@@ -160,12 +160,26 @@ export function Card({ variant = 'default', tight, onClick, className, children,
   )
 }
 
-export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
+/**
+ * 묶음의 작은 제목. as 로 제목 요소(h2 등)를 고르면 화면 낭독기의 제목 이동으로 찾을 수 있어요.
+ * 모양은 .section-title 이 정하므로 어느 요소든 같아요. (기본은 제목이 아닌 div)
+ */
+export function SectionTitle({
+  children,
+  right,
+  as: Tag = 'div',
+}: {
+  children: ReactNode
+  right?: ReactNode
+  as?: 'div' | 'h2' | 'h3'
+}) {
   return (
-    <div className="section-title">
+    <Tag className="section-title">
       <span>{children}</span>
+      {/* 제목 요소일 때 오른쪽 글('0/2' 등)이 제목에 붙어 읽히지 않게 띄어 둡니다. (flex 안의 빈칸이라 화면에는 보이지 않아요) */}
+      {Tag !== 'div' && right ? ' ' : null}
       {right}
-    </div>
+    </Tag>
   )
 }
 

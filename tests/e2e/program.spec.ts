@@ -216,7 +216,7 @@ test('마친 프로그램: 두 주의 요약을 보여 주고, 닫으면 프로�
     dreams: [
       // 요약의 꿈 수는 그 주의 밤 다음 날 아침의 기록이에요: 1주차는 2~8일차, 2주차는 9~15일차 날짜
       dream('before', shiftKey(start, -1), true, now - 16 * 24 * HOUR), // 시작 전날: 세지 않아요
-      dream('w1-a', start, false, now - 15 * 24 * HOUR), // 1일차 아침(첫 밤 전): 꿈 수에는 빼고, 기록한 날로만 세요
+      dream('w1-a', start, false, now - 15 * 24 * HOUR), // 1일차 아침(첫 밤 전): 꿈 수에도, 꿈을 기록한 날에도 넣지 않아요
       dream('w1-b', shiftKey(start, 3), false, now - 12 * 24 * HOUR), // 4일차: 1주차
       dream('w2-a', shiftKey(start, 7), true, now - 8 * 24 * HOUR), // 8일차 아침(7일차 밤): 1주차
       dream('w2-b', shiftKey(start, 13), false, now - 2 * 24 * HOUR), // 14일차: 2주차

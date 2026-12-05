@@ -249,6 +249,8 @@ interface Parsed {
   altKind: number
   /** 사람에게 붙는 조사(한테·에게·께, 랑·이랑)를 뗐는지 (어느 해석으로 읽어도 같아요) */
   person: boolean
+  /** 뗀 조사가 낱말의 끝 글자이기도 한 것(도, 나, 만, 대로)인지. 지하도·경기도 처럼 통째로 한 낱말일 수 있어요. */
+  weakCut: boolean
 }
 
 const NO_ALT = ''
@@ -261,8 +263,9 @@ function parsed(
   altFrame = 0,
   altKind = 0,
   person = false,
+  weakCut = false,
 ): Parsed {
-  return { stem, frame, kind, altStem, altFrame, altKind, person }
+  return { stem, frame, kind, altStem, altFrame, altKind, person, weakCut }
 }
 
 /** '친구들' → '친구'. 세 음절 이상일 때만 (아들, 그들 같은 낱말은 그대로) */
@@ -276,27 +279,42 @@ function parseToken(token: string): Parsed | null {
   if (n < MIN_STEM || n > MAX_TOKEN) return null
   const bucket = PARTICLES.get(token[n - 1])
   if (bucket) {
-    for (const p of bucket) {
-      const cut = n - p.text.length
-      if (cut < 1 || !token.endsWith(p.text) || !agrees(p.after, token.charCodeAt(cut - 1))) continue
+    let demote = false
+    for (const p0 of bucket) {
+      const cut = n - p0.text.length
+      if (cut < 1 || !token.endsWith(p0.text) || !agrees(p0.after, token.charCodeAt(cut - 1))) continue
       // 받침이 맞는 가장 긴 조사가 정합니다. 남는 낱말이 한 음절이면 통째로 한 낱말로 봅니다. (회의, 같이, 그대로)
-      if (cut < MIN_STEM) break
+      if (cut < MIN_STEM) {
+        // '종이였다·콩이랑' 은 '종 + 이였다' 가 아니라 '종이 + 였다' 예요. 더 짧은 조사(였다, 랑)로 읽되,
+        // '집이였음·집이랑' 같은 한 음절 낱말 + '이' 와 구별할 수 없어서 증거로는 쓰지 않아요.
+        if (p0.text.length > 1 && p0.text[0] === '이') {
+          demote = true
+          continue
+        }
+        break
+      }
+      const p = demote ? { ...p0, kind: WEAK, alt: p0.alt && { ...p0.alt, kind: WEAK } } : p0
+      const weakCut = WORD_END_PARTICLES.has(p0.text)
       const base = token.slice(0, cut)
+      // '그저께·어저께·엊그저께' 는 한 낱말이에요. (높임의 '께' 가 아니에요)
+      if (p.text[0] === '께' && base.endsWith('저')) continue
       // -다가: '바다가' 일 수도 '하다가' 일 수도 있어서 증거로 쓰지 않습니다.
       if (p.text === '가' && base.endsWith('다')) return parsed(base, FRAME.daga, WEAK)
+      // '잠들기엔·믿기엔' 은 동사에 '-기' 가 붙은 꼴이에요. ('비행기엔' 같은 명사는 다른 꼴로 확인합니다)
+      if (p.text === '엔' && base.endsWith('기')) return parsed(singular(base), p.frame, WEAK)
       // '말하였다·향하였는데' 는 '하다' 동사의 옛 꼴이에요. ('말하' + 였다 가 아니에요)
       if (p.frame === FRAME.copula && p.text[0] === '였' && base.endsWith('하')) return parsed(base, p.frame, WEAK)
       if (p.alt) {
         const altStem = `${base}이`
         const first = p.text[0] === '이'
         if (first && isKnownNounEndingI(altStem)) {
-          return parsed(altStem, p.alt.frame, p.alt.kind, NO_ALT, 0, 0, p.person)
+          return parsed(altStem, p.alt.frame, p.alt.kind, NO_ALT, 0, 0, p.person, weakCut)
         }
         // 한 음절 조사는 낱말의 끝 글자일 수도 있어요. (제주도, 활주로, 바나나)
         const whole = first ? altStem : token
-        return parsed(singular(base), p.frame, p.kind, singular(whole), p.alt.frame, p.alt.kind, p.person)
+        return parsed(singular(base), p.frame, p.kind, singular(whole), p.alt.frame, p.alt.kind, p.person, weakCut)
       }
-      return parsed(singular(base), p.frame, p.kind, NO_ALT, 0, 0, p.person)
+      return parsed(singular(base), p.frame, p.kind, NO_ALT, 0, 0, p.person, weakCut)
     }
   }
   if (n > MAX_STEM + 1) return null
@@ -346,11 +364,13 @@ const STOP = new Set(
     심해 강해 약해 착해 흔해 귀해 급해 환해 멍해 못해 잘해 안해 다해 더해 덜해
     확인 실패 성공 유지 안정화 기법 알람 선명도
     어젯밤 간밤 지난밤 오늘밤 밤새 오늘꿈 자기전 그다음 그뒤 그후 그전
+    어제밤 어제저녁 어젯저녁 오늘새벽 그날밤 전날밤 이번주 지난주 저번주 다음주 엊그제 새벽녘 한밤 그다음날
+    그저께 어저께 엊그저께 이번꿈 저번꿈 옛날꿈 꿈내용
     초반 중반 후반 앞부분 뒷부분 시점 전개 결말
     어이 소용 신경 이해 영문 엄두 눈치 실감 한숨 걱정 준비 연락 대답
     애들 걔네 상대 차림 너머 자리 고개
     마리 번째 가지 켤레 개월 학년 교시 호선
-    움직이기 기다리기 도망치기 숨쉬기 날라 같이 빨리
+    움직이기 기다리기 도망치기 숨쉬기 잠들기 믿기 느끼기 견디기 날라 같이 빨리
   `),
 )
 
@@ -358,6 +378,12 @@ const STOP = new Set(
 const STOP_HEADS = new Set(
   words('생각 느낌 기분 기억 사람 사람들 순간 때문 정도 동안 사이 장면 상황 모습 이유 소리 이야기 얘기 부분 다음'),
 )
+
+/**
+ * 낱말의 끝 글자이기도 한 조사 (지하도, 경기도, 광화문대로, 바나나, 고구마…). 내 꿈 신호에서 이것을 떼어 낸 앞부분은
+ * 다른 낱말일 수 있어서 그 낱말을 가린 것으로 보지 않아요. ('엄마는·고양이처럼' 처럼 낱말 끝에 오지 않는 조사는 떼어 봐요)
+ */
+const WORD_END_PARTICLES = new Set(words('도 나 만 대로'))
 
 /** 모양은 동사·의존 명사 꼴이지만 실제로는 명사인 낱말 (규칙의 예외) */
 const KEEP = new Set(
@@ -368,6 +394,7 @@ const KEEP = new Set(
     게임 모임 책임 움직임 타임 프레임 속삭임 끄덕임 망설임 반짝임 쓰임
     사물함 잠수함 우편함 보관함 보석함 구축함 수납함 투표함 분실함
     담임 선임 후임 주임 보드게임 컴퓨터게임 가족모임 눈사람 목소리 발소리 웃음소리 휠체어 스크린도어
+    해바라기 지푸라기 실오라기 오라기
   `),
 )
 
@@ -391,6 +418,9 @@ const VERB_END_1 = new Set(words('고 면 서 니 게 자 다 며 지 나 러 �
 /** 세는 말: 한명, 두마리, 몇번, 첫번째 … */
 const COUNTER_RE =
   /^(한|두|세|네|몇|여러|첫|다섯|여섯|일곱|여덟|아홉|열)(명|마리|개|번|번째|대|채|권|장|잔|병|살|층|시|분|초|달|해|주|쌍|벌|켤레|송이|그루|줄|곳|군데|가지|종류|사람|차례)$/
+/** 때를 가리키는 말을 붙여 쓴 꼴: 오늘아침, 그날저녁, 다음날밤, 지난주말, 이번꿈 … */
+const TIME_COMPOUND_RE =
+  /^(오늘|어제|어젯|내일|그날|전날|다음날|이번|저번|지난|다음|옛날|그다음)(밤|아침|저녁|새벽|낮|주|주말|꿈|날)$/
 /** 꾸미는 말이 붙은 채 굳은 덩어리: 무슨일, 그런생각, 아무말 … */
 const MODIFIER_RE = /^(무슨|어떤|어느|이런|그런|저런|아무|모든|여러|온갖|다른|같은)/
 /** -는지/-ㄹ지: 누구인지, 했는지, 어떨지 */
@@ -446,7 +476,7 @@ function looksLikeNonNoun(stem: string, person = false): boolean {
   // 용언 어간: 받침 ㅆ·ㄶ·ㅀ·ㅎ·ㄵ (했, 않, 싫, 좋, 앉) 과 '없·같·싶 …'
   if (lastJong === 20 || lastJong === 6 || lastJong === 15 || lastJong === 27 || lastJong === 5) return true
   if (PREDICATE_LAST.has(last)) return true
-  if (COUNTER_RE.test(stem) || MODIFIER_RE.test(stem)) return true
+  if (COUNTER_RE.test(stem) || MODIFIER_RE.test(stem) || TIME_COMPOUND_RE.test(stem)) return true
   for (let len = 2; len <= 3 && len < n; len++) {
     if (STOP_HEADS.has(stem.slice(n - len))) return true
   }
@@ -506,6 +536,8 @@ function looksLikeNonNoun(stem: string, person = false): boolean {
       // 하기·되기, 있기·없기, 들어가기 처럼 동사에 '-기' 가 붙은 꼴 (달리기·비행기 는 남습니다)
       if (prevJong === 20 || PREDICATE_LAST.has(prev)) return true
       if (n < 3) return false
+      // 현실이라기·무섭다기: '-다기/-라기(보다)' 꼴이에요. ('해바라기·지푸라기' 같은 명사는 KEEP 에 있어요)
+      if (prev === '다' || prev === '라') return true
       if (prev === '하' || prev === '되') return true
       return isRejectedStem(stem.slice(0, -1))
     case '지':
@@ -571,20 +603,46 @@ const JAMO_RE = /[\u1100-\u11ff]/
 
 /** '-는 바람에' 앞에 와도 진짜 부는 바람인 말 (세게 부는 바람에 우산이 뒤집혔다) */
 const WIND_BEFORE_RE = /(부는|불어오는|몰아치는|스치는|들이치는)$/
+/** '바람에' 앞에 와도 '-는 바람에' 가 아닌 주어 (나는 바람에 날려, 배는 바람에 떠밀려) */
+const WIND_TOPICS = new Set(words('나는 너는 저는 그는 그녀는 우리는 저희는 너희는 걔는 쟤는 얘는 배는'))
+/** 앞말이 이 글자로 끝나면 '나는·배는' 은 주어가 아니라 동사예요 (소리가 나는, 하늘을 나는, 땀이 배는) */
+const VERB_OBJECT_END_RE = /[가이을를]$/
+/**
+ * 동사(나다·날다, 널다, 절다, 배다)와 모양이 같은 주어. 앞에 다른 말이 있으면(기침이 자꾸 나는, 쾅 소리 나는)
+ * 동사일 수 있어서, 문장 첫머리에 올 때만 주어로 봅니다. 그 밖에는 '날려·휩쓸려' 가 뒤따를 때만 진짜 바람이에요.
+ */
+const VERB_LIKE_TOPICS = new Set(words('나는 너는 저는 배는'))
+/** '바람에' 바로 뒤에 오면 진짜 바람인 말 (바람에 날려, 바람에 흔들렸다, 바람에 떠밀려) */
+const WIND_AFTER_RE = /[ \t]+(날려|날아|날리|흔들|떠밀|휩쓸|실려)/y
+
+/** at 바로 앞에 띄어쓰기를 두고 놓인 어절의 끝 글자. 띄어쓰기 없이 줄의 처음이거나 문장부호가 오면 '' */
+function wordEndBefore(text: string, at: number): string {
+  let i = at - 1
+  while (i >= 0 && (text.charCodeAt(i) === 0x20 || text.charCodeAt(i) === 0x09)) i--
+  return i >= 0 && i < at - 1 ? text[i] : ''
+}
 
 /**
  * 이 자리의 어절은 세지 않습니다.
  *  - 숫자에 붙은 말: 2호선, 3학년, 5교시 (숫자를 떼면 세는 말만 남아요)
  *  - '넘어지는 바람에 깼다' 의 '바람에': 부는 바람이 아니라 '-는 바람에(그 탓에)' 라는 굳은 말이에요.
+ *    '나는 바람에 날려' 처럼 주어 뒤에 오거나 '날려·흔들' 이 뒤따르면 진짜 바람이라 셉니다.
  */
 function skipOccurrence(text: string, index: number, token: string, prev: string, prevEnd: number): boolean {
   if (index > 0) {
     const c = text.charCodeAt(index - 1)
     if ((c >= 0x30 && c <= 0x39) || (c >= 0xff10 && c <= 0xff19)) return true
   }
-  return (
-    token === '바람에' && prev.endsWith('는') && !WIND_BEFORE_RE.test(prev) && onlySpacesBetween(text, prevEnd, index)
-  )
+  if (token !== '바람에' || !prev.endsWith('는') || WIND_BEFORE_RE.test(prev) || !onlySpacesBetween(text, prevEnd, index)) {
+    return false
+  }
+  if (WIND_TOPICS.has(prev)) {
+    const before = wordEndBefore(text, prevEnd - prev.length)
+    const subject = VERB_LIKE_TOPICS.has(prev) ? !/[가-힣]/.test(before) : !VERB_OBJECT_END_RE.test(before)
+    if (subject) return false
+  }
+  WIND_AFTER_RE.lastIndex = index + token.length
+  return !WIND_AFTER_RE.test(text)
 }
 
 interface StemStat {
@@ -943,6 +1001,7 @@ let lastResult: {
 /**
  * 내 꿈 신호에 적힌 낱말들: 한글 덩어리 그대로와, 거기서 조사를 뗀 꼴.
  * ('돌아가신 할머니' → 돌아가신·할머니, '학교에서 길을 잃음' → 학교에서·학교·길을·잃음, '우리 친구들' → 우리·친구들·친구)
+ * 도·나·만·대로 처럼 낱말의 끝 글자이기도 한 조사는 떼지 않아요. ('지하도' 는 '지하' 가, '경기도' 는 '경기' 가 아니에요)
  */
 function signWords(mySigns: readonly unknown[]): Set<string> {
   const set = new Set<string>()
@@ -952,7 +1011,7 @@ function signWords(mySigns: readonly unknown[]): Set<string> {
     for (const run of text.match(TOKEN_RE) ?? []) {
       set.add(run)
       const p = parseToken(run)
-      if (p === null) continue
+      if (p === null || p.weakCut) continue
       set.add(p.stem)
       if (p.altStem !== NO_ALT) set.add(p.altStem)
     }
@@ -964,6 +1023,7 @@ function signWords(mySigns: readonly unknown[]): Set<string> {
  * 일기에서 되풀이되는 낱말을 찾아 꿈 신호 후보로 돌려줍니다.
  *  - 글이 있는 최근 꿈 300편까지 살펴보고, 서로 다른 꿈 3편 이상에 나온 낱말만 후보로 삼습니다.
  *  - 이미 내 꿈 신호에 들어 있는 낱말(신호의 낱말 하나가 바로 그 낱말인 경우)과 "관심 없음" 으로 넘긴 낱말은 뺍니다.
+ *    ('지영이' 로 넘긴 이름은 '지영' 으로 합쳐 셀 때도 빼요)
  *    글자만 겹치는 다른 낱말은 가리지 않아요. ('할아버지' 가 '아버지' 를, '수영장' 이 '수영' 을 가리지 않습니다)
  *  - 같은 입력으로 다시 부르면 지난 결과를 그대로 돌려줍니다.
  */
@@ -998,7 +1058,8 @@ export function findSignCandidates(dreams: readonly DreamEntry[], opts: SignFind
     const ignoredSet = new Set(ignored)
     const covering = signWords(mySigns)
     for (const item of analysis.found) {
-      if (ignoredSet.has(item.stem)) {
+      // '지영이' 로 넘긴 이름은 '지영' 으로 합쳐 세어도 넘긴 것으로 봅니다. (dropNested 가 '○○이' 를 '○○' 에 합쳐요)
+      if (ignoredSet.has(item.stem) || ignoredSet.has(`${item.stem}이`)) {
         result.dismissed++
         continue
       }

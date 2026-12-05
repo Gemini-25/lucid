@@ -27,6 +27,8 @@ interface FinderMemory {
   key: string
   scrollTop: number
   ignoredOpen: boolean
+  /** 눌러서 꿈을 연 예시 (돌아오면 그 버튼에 초점을 돌려줍니다) */
+  opened: { stem: string; dreamId: string } | null
 }
 const FINDER_MEMORY = 'sign-finder'
 
@@ -35,6 +37,14 @@ const FINDER_MEMORY = 'sign-finder'
  * (그대로 두면 초점이 문서 맨 처음으로 떨어져, 화면 읽기·키보드 사용자가 처음부터 다시 내려와야 해요)
  */
 type FocusAfter = { kind: 'card'; index: number } | { kind: 'restore'; index: number; stem: string }
+
+/** 그 낱말의 후보 카드 */
+function candidateCard(root: HTMLElement, stem: string): HTMLElement | null {
+  for (const card of root.querySelectorAll<HTMLElement>('[data-testid="sign-finder-candidate"]')) {
+    if (card.getAttribute('data-stem') === stem) return card
+  }
+  return null
+}
 
 /** 받침에 맞는 목적격 조사를 붙입니다. 한글로 끝나지 않으면 조사 없이 돌려줘요. */
 function withObjectParticle(word: string): string {
@@ -65,7 +75,7 @@ function CandidateCard({
   candidate: SignCandidate
   onAdd: (stem: string) => void
   onIgnore: (stem: string) => void
-  onOpen: (example: SignExample) => void
+  onOpen: (stem: string, example: SignExample) => void
 }) {
   const { stem } = candidate
   return (
@@ -87,7 +97,8 @@ function CandidateCard({
               type="button"
               className="signs-example"
               data-testid="sign-finder-example"
-              onClick={() => onOpen(example)}
+              data-dream-id={example.dreamId}
+              onClick={() => onOpen(stem, example)}
             >
               <span className="signs-example-text">
                 <span className="tiny faint">{formatRelativeDate(example.date)}</span>
@@ -168,6 +179,7 @@ export function SignFinderScreen() {
   })
   const [ignoredOpen, setIgnoredOpen] = useState(restored?.ignoredOpen ?? false)
   const scrollTopRef = useRef(restored?.scrollTop ?? 0)
+  const openedRef = useRef<FinderMemory['opened']>(null)
   const focusAfter = useRef<FocusAfter | null>(null)
   const ignoredListId = useId()
 
@@ -195,11 +207,39 @@ export function SignFinderScreen() {
     return () => body.removeEventListener('scroll', onScroll)
   }, [])
 
+  // 예시로 연 꿈에서 돌아왔으면 눌렀던 예시 버튼에 초점을 돌려줍니다. 그대로 두면 초점이 문서 맨 처음에 있어서,
+  // 다음 Tab·화면 읽기 이동이 첫 카드로 가며 되살린 스크롤까지 맨 위로 되돌려요.
+  // 그 꿈이 바뀌어 예시가 없으면 그 낱말의 카드 제목, 카드도 없으면 목록(안내 글)에 둡니다.
+  useLayoutEffect(() => {
+    const opened = restored?.opened
+    if (!opened) return
+    const root = document.querySelector<HTMLElement>(SCREEN_SELECTOR)
+    if (!root) return
+    const card = candidateCard(root, opened.stem)
+    let example: HTMLElement | null = null
+    for (const button of card?.querySelectorAll<HTMLElement>('[data-testid="sign-finder-example"]') ?? []) {
+      if (button.getAttribute('data-dream-id') === opened.dreamId) {
+        example = button
+        break
+      }
+    }
+    const target =
+      example ??
+      card?.querySelector<HTMLElement>('[data-testid="sign-finder-word"]') ??
+      root.querySelector<HTMLElement>('[data-signs-main]')
+    target?.focus({ preventScroll: true })
+  }, [restored])
+
   useEffect(() => {
     const key = location.key
     // 화면을 떠나는 순간의 상태를 남깁니다. (스크롤 위치는 떠날 때의 값이 필요해서 정리 단계에서 저장)
     return () => {
-      rememberView<FinderMemory>(FINDER_MEMORY, { key, scrollTop: scrollTopRef.current, ignoredOpen })
+      rememberView<FinderMemory>(FINDER_MEMORY, {
+        key,
+        scrollTop: scrollTopRef.current,
+        ignoredOpen,
+        opened: openedRef.current,
+      })
     }
   }, [location.key, ignoredOpen])
 
@@ -210,12 +250,8 @@ export function SignFinderScreen() {
     focusAfter.current = null
     const root = document.querySelector<HTMLElement>(SCREEN_SELECTOR)
     if (!root) return
-    const cardWord = (stem: string): HTMLElement | null => {
-      for (const card of root.querySelectorAll<HTMLElement>('[data-testid="sign-finder-candidate"]')) {
-        if (card.getAttribute('data-stem') === stem) return card.querySelector('[data-testid="sign-finder-word"]')
-      }
-      return null
-    }
+    const cardWord = (stem: string): HTMLElement | null =>
+      candidateCard(root, stem)?.querySelector<HTMLElement>('[data-testid="sign-finder-word"]') ?? null
     // 후보 목록이나 안내 글(꿈이 모자랄 때·찾은 낱말이 없을 때)
     const main = root.querySelector<HTMLElement>('[data-signs-main]')
     let next: HTMLElement | null
@@ -259,10 +295,11 @@ export function SignFinderScreen() {
     toast(`${withObjectParticle(stem)} 되돌렸어요`)
   }
 
-  const openDream = (example: SignExample): void => {
+  const openDream = (stem: string, example: SignExample): void => {
     // 스크롤 이벤트가 아직 오지 않았어도 떠나는 순간의 자리를 남겨 둡니다.
     const body = document.querySelector<HTMLElement>(`${SCREEN_SELECTOR} .screen-body`)
     if (body) scrollTopRef.current = body.scrollTop
+    openedRef.current = { stem, dreamId: example.dreamId }
     navigate(dreamPath(example.dreamId), { state: returnByHistoryState('/more/signs') })
   }
 

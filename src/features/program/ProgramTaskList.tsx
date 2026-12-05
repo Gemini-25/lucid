@@ -5,6 +5,7 @@ import { IconBook, IconCheck, IconChevron, IconEye, IconSparkle } from '../../co
 import { Badge } from '../../components/ui'
 import { PROGRAM_TEXT } from '../../content/program'
 import type { ProgramTaskId, ProgramTaskView } from '../../lib/program'
+import { getState } from '../../lib/store'
 import { newDreamNavOptions } from './shared'
 import './program.css'
 
@@ -62,7 +63,13 @@ export function ProgramTaskList({ tasks }: { tasks: readonly ProgramTaskView[] }
           detail={task.detail}
           done={task.done}
           // 꿈 일기 줄은 자정 ~ 새벽 4시에도 이 줄의 날(프로그램의 오늘) 날짜로 기록을 열어, 저장하면 바로 체크되게 합니다.
-          onClick={() => navigate(task.route, task.id === 'journal' ? newDreamNavOptions(Date.now()) : undefined)}
+          // 이미 체크된 뒤이거나 달력의 오늘 날짜로 적은 꿈이 있으면 날짜를 넘기지 않아요. 지금 꾼 꿈은 깨어난 날(달력의 오늘)의 것이에요.
+          onClick={() =>
+            navigate(
+              task.route,
+              task.id === 'journal' && !task.done ? newDreamNavOptions(Date.now(), getState().dreams) : undefined,
+            )
+          }
           testId={`program-task-${task.id}`}
         />
       ))}

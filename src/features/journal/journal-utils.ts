@@ -372,6 +372,20 @@ export function newDreamState(date: string): ReturnByHistoryState & { date: stri
   return { date, ...returnByHistoryState(CALENDAR_PATH) }
 }
 
+/**
+ * 사용자가 고른 날짜가 아니라, 새 기록의 기본 날짜로 써 달라고 넘기는 state.
+ * 홈과 2주 프로그램의 '꿈 기록하기' 가 자정 ~ 새벽 4시에 앱의 '오늘'(새벽 4시에 바뀌는 하루, 곧 전날) 날짜로 새 기록을 열 때 씁니다.
+ * 기록 화면은 이 날짜를 빈 폼에만 쓰고, 쓰다 만 기록은 제 날짜 그대로 불러와요. (꿈 달력의 newDreamState 와 달리 날짜를 맞추지 않아요)
+ */
+export function defaultDateState(date: string): { date: string; dateIsDefault: true } {
+  return { date, dateIsDefault: true }
+}
+
+/** 넘어온 날짜(requestedDate)가 사용자가 고른 날짜가 아니라 기본 날짜인지 (defaultDateState) */
+export function isDefaultDate(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as { dateIsDefault?: unknown }).dateIsDefault === true
+}
+
 /** 새 기록의 날짜로 써 달라고 넘어온 값. 올바른 날짜 키이고 오늘이거나 지난 날일 때만 받아들입니다. */
 export function requestedDate(state: unknown, today: string = todayKey()): string | null {
   const date = typeof state === 'object' && state !== null ? (state as { date?: unknown }).date : undefined

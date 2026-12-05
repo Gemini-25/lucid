@@ -166,8 +166,12 @@ export interface ProgramWeekSummary {
   dreamsFrom: string
   /** 꿈 수를 센 마지막 아침의 날짜 (그 주 마지막 날의 다음 날) */
   dreamsTo: string
-  /** 꿈을 한 편 이상 기록한 날 수 (그 주의 날 1~7일차 / 8~14일차 기준) */
+  /**
+   * 꿈을 한 편 이상 기록한 아침의 수. 꿈 수(dreams)와 같은 아침(dreamsFrom ~ dreamsTo, 아직 오지 않은 아침은 빼고)으로 세므로
+   * 꿈 수보다 많아지지 않아요. (그래서 14일 칸의 꿈 일기 체크와는 하루씩 어긋납니다: 1일차 아침의 꿈은 빼고 15일차 아침의 꿈은 셉니다)
+   */
   journalDays: number
+  /** 그 주의 날(1~7일차 / 8~14일차)에 마친 할 일 수. 아직 오지 않은 날은 세지 않아요. */
   tasksDone: number
   tasksTotal: number
 }
@@ -361,13 +365,16 @@ export function buildProgramView(data: AppData, now: number): ProgramView | null
     const counted = cells.filter((cell) => cell.state !== 'future')
     const sum = (pick: (cell: ProgramDayCell) => number, list: ProgramDayCell[]): number =>
       list.reduce((total, cell) => total + pick(cell), 0)
-    // 꿈은 그 주의 밤을 보내고 맞은 아침(각 날의 다음 날짜)으로 셉니다. 아직 오지 않은 아침은 빼요.
+    // 꿈과 꿈을 기록한 날은 그 주의 밤을 보내고 맞은 아침(각 날의 다음 날짜)으로 셉니다. 아직 오지 않은 아침은 빼요.
+    // (같은 아침으로 세야 '꿈을 기록한 날' 이 꿈 수보다 많아지지 않아요)
     const firstMorning = cells[0].day // 그 주 첫날 다음 날의 칸 번호 (0부터)
     let dreams = 0
     let lucidDreams = 0
+    let journalDays = 0
     for (let i = firstMorning; i < firstMorning + cells.length && i + 1 <= rawDay; i++) {
       dreams += dreamCount[i]
       lucidDreams += lucidCount[i]
+      if (dreamCount[i] > 0) journalDays++
     }
     return {
       week,
@@ -377,7 +384,7 @@ export function buildProgramView(data: AppData, now: number): ProgramView | null
       lucidDreams,
       dreamsFrom: keys[firstMorning],
       dreamsTo: keys[firstMorning + cells.length - 1],
-      journalDays: counted.filter((cell) => dreamCount[cell.day - 1] > 0).length,
+      journalDays,
       tasksDone: sum((cell) => cell.tasksDone, counted),
       tasksTotal: sum((cell) => cell.tasksTotal, cells),
     }

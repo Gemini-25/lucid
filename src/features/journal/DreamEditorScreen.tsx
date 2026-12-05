@@ -38,6 +38,7 @@ import {
   effectiveDate,
   formFromDream,
   formsEqual,
+  isDefaultDate,
   mergeSigns,
   newDreamDefaults,
   normalizeTags,
@@ -63,15 +64,18 @@ interface EditorBoot {
 }
 
 /**
- * wanted: 꿈 달력에서 고른 날짜 (새 기록에만 쓰고, 없으면 오늘)
+ * wanted: 새 기록의 날짜로 넘어온 값 (새 기록에만 쓰고, 없으면 오늘)
  *  - 쓰다 만 기록이 없으면 그 날짜의 빈 폼으로 시작합니다. 이 상태가 '아무것도 쓰지 않은' 기준이라
  *    그대로 나가도 묻지 않고, 임시 저장도 남기지 않아요.
- *  - 쓰다 만 기록이 있으면 글은 그대로 두고 날짜만 고른 날로 맞춘 뒤, 그렇게 했다고 화면에 알립니다.
+ *  - 꿈 달력에서 고른 날짜면, 쓰다 만 기록의 글은 그대로 두고 날짜만 고른 날로 맞춘 뒤, 그렇게 했다고 화면에 알립니다.
+ *  - wantedIsDefault(홈·프로그램이 자정 ~ 새벽 4시에 넘기는 앱의 '오늘' 처럼, 사용자가 고르지 않은 기본 날짜)면
+ *    빈 폼에만 그 날짜를 쓰고, 쓰다 만 기록은 날짜를 넘기지 않았을 때처럼 제 날짜 그대로 불러옵니다.
  */
 function bootEditor(
   dream: DreamEntry | null,
   data: Pick<AppData, 'sessions' | 'activeSession'>,
   wanted: string | null,
+  wantedIsDefault = false,
 ): EditorBoot {
   if (dream) {
     const form = formFromDream(dream)
@@ -81,9 +85,11 @@ function bootEditor(
   const baseline = wanted === null ? defaults : { ...defaults, date: wanted }
   // readDraft 는 기본값의 날짜를 '오늘' 로 보고 그보다 뒤 날짜를 버리므로, 고른 날짜가 아니라 오늘 날짜의 기본값을 넘깁니다.
   const draft = readDraft(defaults)
-  if (draft && !formsEqual(draft, defaults)) {
-    if (wanted === null || draft.date === wanted) return { baseline, initial: draft, restored: true, redated: false }
-    const moved = { ...draft, date: wanted }
+  // 빈 폼(baseline)과 같은 임시 저장은 불러올 글이 없으니 빈 폼으로 시작합니다.
+  if (draft && !formsEqual(draft, defaults) && !formsEqual(draft, baseline)) {
+    const picked = wantedIsDefault ? null : wanted
+    if (picked === null || draft.date === picked) return { baseline, initial: draft, restored: true, redated: false }
+    const moved = { ...draft, date: picked }
     // 날짜만 다르게 남아 있던 임시 저장이라면 불러올 글이 없으니 빈 폼으로 시작합니다.
     if (!formsEqual(moved, baseline)) return { baseline, initial: moved, restored: true, redated: true }
   }
@@ -134,7 +140,12 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
   const { fromDetail, returnAfterSave } = entry
 
   const [boot] = useState(() =>
-    bootEditor(dream, { sessions, activeSession }, isNew ? requestedDate(location.state) : null),
+    bootEditor(
+      dream,
+      { sessions, activeSession },
+      isNew ? requestedDate(location.state) : null,
+      isDefaultDate(location.state),
+    ),
   )
   const [form, setForm] = useState<DreamForm>(boot.initial)
   /** 화면을 연 뒤로 바뀐 내용이 있는지 비교할 기준 */

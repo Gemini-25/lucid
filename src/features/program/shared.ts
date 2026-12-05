@@ -8,6 +8,7 @@ import { activityDayKey, toDateKey } from '../../lib/dates'
 import { buildProgramView, type ProgramView } from '../../lib/program'
 import { useStore } from '../../lib/store'
 import type { AppData } from '../../lib/types'
+import { defaultDateState } from '../journal/journal-utils'
 
 /**
  * 지금의 프로그램 상태. 프로그램이 없으면 view 는 null 이에요.
@@ -24,11 +25,20 @@ export function useProgramView(): { view: ProgramView | null; now: number; data:
  * '꿈 일기 쓰기' 처럼 오늘의 꿈을 적으러 새 기록 화면(/journal/new)을 열 때 navigate 에 넘길 옵션.
  * 자정 ~ 새벽 4시에는 앱의 '오늘'(새벽 4시에 바뀌는 하루)이 아직 전날이라, 그 날짜로 열어야 저장한 꿈이 '오늘' 몫으로 세어져요.
  * 그 밖의 시간에는 아무것도 넘기지 않아 기록 화면의 기본 날짜(달력의 오늘)를 그대로 씁니다.
- * (기록 화면은 state 의 date 가 오늘이거나 지난 날이면 받아들여요: journal-utils 의 requestedDate)
+ * 이 날짜는 사용자가 고른 날짜가 아니라 기본 날짜라서(journal-utils 의 defaultDateState), 기록 화면은 빈 폼에만 쓰고
+ * 쓰다 만 기록은 제 날짜 그대로 불러와요.
+ * 그날의 꿈을 이미 적었다면('하나 더 기록', 체크된 꿈 일기 줄) 부르지 마세요. 지금 꾼 꿈은 깨어난 날(달력의 오늘)의 것이에요.
+ * dreams 를 주면, 달력의 오늘 날짜로 적은 꿈(수면 모드의 '꿈 메모하기' 등)이 이미 있을 때도 날짜를 넘기지 않아요.
+ * 같은 밤의 꿈이 하루 앞 날짜로 하나 더 생기지 않게요.
  */
-export function newDreamNavOptions(now: number): { state: { date: string } } | undefined {
+export function newDreamNavOptions(
+  now: number,
+  dreams: readonly { date: string }[] = [],
+): { state: ReturnType<typeof defaultDateState> } | undefined {
   const day = activityDayKey(now)
-  return day === toDateKey(now) ? undefined : { state: { date: day } }
+  const calendarDay = toDateKey(now)
+  if (day === calendarDay || dreams.some((d) => d.date === calendarDay)) return undefined
+  return { state: defaultDateState(day) }
 }
 
 /** 화면이 바뀐 뒤 버튼이 눌리기 시작할 때까지의 시간 (두 번 누르기의 간격보다 조금 길게) */

@@ -406,6 +406,8 @@ describe('HomeScreen', () => {
     expect(screen.getByTestId('home-routine-journal')).toHaveAttribute('data-done', 'true')
     expect(screen.getByTestId('home-routine-rc')).toHaveTextContent('1/8회')
     expect(screen.getByTestId('home-routine-practice')).toHaveAttribute('data-done', 'true')
+    // 최근 꿈도 같은 '오늘' 로 적어요. ('오늘의 꿈을 기록했어요' 바로 아래에 '어제' 라고 하지 않게요)
+    expect(screen.getAllByTestId('home-recent-dream')[0]).toHaveTextContent('오늘')
 
     vi.setSystemTime(new Date(2026, 11, 5, 4, 0, 0))
     document.dispatchEvent(new Event('visibilitychange'))
@@ -413,6 +415,7 @@ describe('HomeScreen', () => {
     expect(screen.getByText('어젯밤 꿈, 기억나세요?')).toBeInTheDocument()
     expect(screen.getByTestId('home-routine-journal')).toHaveAttribute('data-done', 'false')
     expect(screen.getByTestId('home-routine-practice')).toHaveAttribute('data-done', 'false')
+    expect(screen.getAllByTestId('home-recent-dream')[0]).toHaveTextContent('어제')
   })
 
   it("자정~새벽 4시에 꿈 기록하기를 누르면 그 '오늘' 날짜로 새 기록을 연다", async () => {
@@ -431,6 +434,66 @@ describe('HomeScreen', () => {
     renderHome({ editor: true })
     await user.click(screen.getByTestId('home-add-dream'))
     expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-05')
+  })
+
+  it("새벽 2시 30분에 그 '오늘' 의 꿈을 이미 적었다면, '하나 더 기록' 은 달력의 오늘 날짜로 연다", async () => {
+    const user = userEvent.setup()
+    vi.setSystemTime(new Date(2026, 11, 5, 2, 30, 0))
+    const dreams = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'].map((date) =>
+      dream({ id: date, date, createdAt: new Date(`${date}T08:00:00`).getTime() }),
+    )
+    for (const testId of ['home-add-dream', 'home-routine-journal']) {
+      seed({ dreams })
+      const view = renderHome({ editor: true })
+      expect(screen.getByTestId('home-morning-done')).toBeInTheDocument()
+      expect(screen.getByTestId('home-add-dream')).toHaveTextContent('하나 더 기록')
+      expect(screen.getByTestId('home-routine-journal')).toHaveAttribute('data-done', 'true')
+      // 그날의 꿈 일기는 이미 체크됐으니, 지금 꾼 꿈은 깨어난 날(12월 5일)로 적어야 연속 기록도 이어져요.
+      await user.click(screen.getByTestId(testId))
+      expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-05')
+      view.unmount()
+    }
+  })
+
+  it('자정~새벽 4시에 달력의 오늘 날짜로 적은 꿈이 있으면, 기억나냐고 다시 묻지 않는다', async () => {
+    const user = userEvent.setup()
+    // 수면 모드의 '꿈 메모하기' 처럼 날짜를 따로 넘기지 않고 새벽 3시에 적은 꿈 (달력의 오늘, 12월 5일)
+    vi.setSystemTime(new Date(2026, 11, 5, 3, 0, 0))
+    seed({ dreams: [dream({ id: 'stairs', date: '2026-12-05', title: '계단 꿈', createdAt: new Date(2026, 11, 5, 2, 50).getTime() })] })
+    renderHome({ editor: true })
+    expect(screen.queryByTestId('home-morning-prompt')).not.toBeInTheDocument()
+    expect(screen.queryByText('어젯밤 꿈, 기억나세요?')).not.toBeInTheDocument()
+    expect(screen.getByTestId('home-morning-done')).toBeInTheDocument()
+    expect(screen.getByTestId('home-routine-journal')).toHaveAttribute('data-done', 'true')
+    expect(screen.getAllByTestId('home-recent-dream')[0]).toHaveTextContent('계단 꿈')
+    expect(screen.getAllByTestId('home-recent-dream')[0]).toHaveTextContent('오늘')
+    // 하나 더 적을 때도 같은 날짜로 열어요.
+    await user.click(screen.getByTestId('home-add-dream'))
+    expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-05')
+  })
+
+  it("자정~새벽 4시에도 쓰다 만 기록은 제 날짜 그대로 불러오고, '고른 날로 맞췄다' 고 하지 않는다", async () => {
+    const user = userEvent.setup()
+    const cases: Array<[Date, string, string]> = [
+      // [지금, 쓰다 만 기록의 날짜, 알림 글]
+      [new Date(2026, 11, 6, 0, 20, 0), '2026-12-06', '쓰다 만 기록을 불러왔어요.'],
+      [new Date(2026, 11, 5, 3, 10, 0), '2026-12-05', '쓰다 만 기록을 불러왔어요.'],
+      [new Date(2026, 11, 6, 0, 20, 0), '2026-12-03', '12월 3일 (목) 날짜로 쓰다 만 기록을 불러왔어요.'],
+    ]
+    for (const [now, date, notice] of cases) {
+      vi.setSystemTime(now)
+      localStorage.setItem('lucid.draft.v1', JSON.stringify({ date, content: '계단을 내려가는 꿈' }))
+      seed()
+      const view = renderHome({ editor: true })
+      await user.click(screen.getByTestId('home-add-dream'))
+      expect(screen.getByTestId('editor-date')).toHaveValue(date)
+      expect(screen.getByTestId('editor-content')).toHaveValue('계단을 내려가는 꿈')
+      expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent(notice)
+      expect(screen.getByTestId('editor-draft-notice')).not.toHaveTextContent('고른 날')
+      view.unmount()
+      // 열어 보기만 했으니 쓰다 만 기록도 제 날짜 그대로예요.
+      expect(JSON.parse(localStorage.getItem('lucid.draft.v1') ?? '{}')).toMatchObject({ date })
+    }
   })
 
   it('저장소가 바뀌면 화면도 바로 바뀐다', async () => {

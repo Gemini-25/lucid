@@ -18,11 +18,13 @@ import {
   SIGN_MAX_LEN,
   cardSnippet,
   cardTitle,
+  defaultDateState,
   defaultTechniques,
   dreamEditPath,
   dreamPath,
   effectiveDate,
   initialSearch,
+  isDefaultDate,
   matchesTerms,
   mergeSigns,
   newDreamDefaults,
@@ -1426,6 +1428,67 @@ describe('DreamEditorScreen (달력에서 고른 날짜로 새 기록)', () => {
   })
 })
 
+describe('DreamEditorScreen (홈·프로그램이 넘긴 기본 날짜로 새 기록)', () => {
+  it('쓰다 만 기록이 없으면 그 날짜의 빈 기록으로 시작하고, 손대지 않으면 임시 저장도 남기지 않는다', async () => {
+    const wanted = daysAgo(1)
+    const view = renderEntries([{ pathname: '/journal/new', state: defaultDateState(wanted) }])
+    expect(screen.getByTestId('editor-date')).toHaveValue(wanted)
+    expect(screen.queryByTestId('editor-draft-notice')).not.toBeInTheDocument()
+    expect(screen.getByTestId('editor-save')).toBeDisabled()
+    await afterDebounce()
+    view.unmount()
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it("쓰다 만 기록은 날짜를 바꾸지 않고 제 날짜 그대로 불러오며, '고른 날로 맞췄다' 고 하지 않는다", async () => {
+    const user = userEvent.setup()
+    const stored = JSON.stringify({ date: todayKey(), title: '쓰다 만 제목', content: '쓰다 만 꿈' })
+    localStorage.setItem(DRAFT_KEY, stored)
+    const view = renderEntries([{ pathname: '/journal/new', state: defaultDateState(daysAgo(1)) }])
+    expect(screen.getByTestId('editor-date')).toHaveValue(todayKey())
+    expect(screen.getByTestId('editor-content')).toHaveValue('쓰다 만 꿈')
+    expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent('쓰다 만 기록을 불러왔어요.')
+    expect(screen.getByTestId('editor-draft-notice')).not.toHaveTextContent('맞췄어요')
+    await afterDebounce()
+    expect(readStoredDraft()).toMatchObject({ date: todayKey(), content: '쓰다 만 꿈' })
+
+    // 손대지 않고 저장해도 쓰다 만 기록의 날짜로 기록돼요.
+    await user.click(screen.getByTestId('editor-save'))
+    await screen.findByTestId('dream-detail')
+    expect(getState().dreams.map((d) => [d.date, d.content])).toEqual([[todayKey(), '쓰다 만 꿈']])
+    view.unmount()
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+
+    // 지난 날짜의 쓰다 만 기록도 그 날짜 그대로예요.
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ date: daysAgo(3), content: '사흘 전의 꿈' }))
+    renderEntries([{ pathname: '/journal/new', state: defaultDateState(daysAgo(1)) }])
+    expect(screen.getByTestId('editor-date')).toHaveValue(daysAgo(3))
+    expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent(`${formatDate(daysAgo(3), daysAgo(3).slice(0, 4) !== todayKey().slice(0, 4))} 날짜로 쓰다 만 기록을 불러왔어요.`)
+  })
+
+  it("쓰다 만 기록에서 '새로 쓰기' 를 누르면, 넘어온 기본 날짜의 빈 기록으로 시작한다", async () => {
+    const user = userEvent.setup()
+    const wanted = daysAgo(1)
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ date: todayKey(), content: '쓰다 만 꿈' }))
+    renderEntries([{ pathname: '/journal/new', state: defaultDateState(wanted) }])
+    await user.click(screen.getByTestId('editor-draft-reset'))
+    await user.click(within(screen.getByTestId('confirm-dialog')).getByRole('button', { name: '버리기' }))
+    expect(screen.getByTestId('editor-content')).toHaveValue('')
+    expect(screen.getByTestId('editor-date')).toHaveValue(wanted)
+    expect(screen.queryByTestId('editor-draft-notice')).not.toBeInTheDocument()
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it('기본 날짜와 같은 날짜만 남은(글이 없는) 임시 저장은 불러올 것이 없으므로 알리지 않는다', () => {
+    const wanted = daysAgo(1)
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ date: wanted }))
+    renderEntries([{ pathname: '/journal/new', state: defaultDateState(wanted) }])
+    expect(screen.getByTestId('editor-date')).toHaveValue(wanted)
+    expect(screen.queryByTestId('editor-draft-notice')).not.toBeInTheDocument()
+    expect(screen.getByTestId('editor-save')).toBeDisabled()
+  })
+})
+
 describe('journal-utils (돌아가는 길 표시, 고른 날짜, 넘겨받은 검색어)', () => {
   it('returnByHistoryState / returnsByHistory: 연 화면이 기록 한 칸 뒤에 남아 있다는 표시', () => {
     expect(returnByHistoryState('/more/signs')).toEqual({ returnByHistory: true, opener: '/more/signs' })
@@ -1452,6 +1515,16 @@ describe('journal-utils (돌아가는 길 표시, 고른 날짜, 넘겨받은 �
     expect(returnStateAfterSave(undefined)).toBeUndefined()
     expect(returnStateAfterSave({ date: '2026-12-01' })).toBeUndefined()
     expect(returnStateAfterSave(FROM_LIST_STATE)).toBeUndefined()
+  })
+
+  it('defaultDateState / isDefaultDate: 고른 날짜가 아니라 기본 날짜라는 표시', () => {
+    expect(defaultDateState('2026-12-04')).toEqual({ date: '2026-12-04', dateIsDefault: true })
+    expect(requestedDate(defaultDateState('2026-12-04'), '2026-12-05')).toBe('2026-12-04')
+    expect(isDefaultDate(defaultDateState('2026-12-04'))).toBe(true)
+    // 꿈 달력에서 고른 날짜는 기본 날짜가 아니에요.
+    for (const state of [newDreamState('2026-12-04'), { date: '2026-12-04' }, { dateIsDefault: 'true' }, undefined, null, 'x']) {
+      expect(isDefaultDate(state)).toBe(false)
+    }
   })
 
   it('newDreamState / requestedDate: 오늘이거나 지난 날짜만 받아들인다', () => {

@@ -414,6 +414,42 @@ describe('ProgramScreen: 진행 중', () => {
     expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-05')
   })
 
+  it('새벽 2시 30분에 꿈 일기 줄이 이미 체크돼 있으면, 달력의 오늘 날짜로 새 기록을 연다', async () => {
+    const user = userEvent.setup()
+    vi.setSystemTime(new Date(2026, 11, 5, 2, 30, 0))
+    seed({ settings: program('2026-12-01'), dreams: [dream('2026-12-04')] })
+    renderWithEditor('/practice/program')
+    expect(screen.getByTestId('program-day')).toHaveTextContent('4일차 / 14일')
+    expect(screen.getByTestId('program-task-journal')).toHaveAttribute('data-done', 'true')
+    await user.click(screen.getByTestId('program-task-journal'))
+    expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-05')
+  })
+
+  it('새벽 3시에 달력의 오늘 날짜로 적은 꿈이 있으면, 꿈 일기 줄은 하루 앞 날짜로 한 편 더 만들지 않는다', async () => {
+    const user = userEvent.setup()
+    vi.setSystemTime(new Date(2026, 11, 5, 3, 0, 0))
+    // 수면 모드의 '꿈 메모하기' 로 방금 적은 꿈 (12월 5일). 프로그램의 오늘은 아직 12월 4일(4일차)이에요.
+    seed({ settings: program('2026-12-01'), dreams: [dream('2026-12-05')] })
+    renderWithEditor('/practice/program')
+    expect(screen.getByTestId('program-day')).toHaveTextContent('4일차 / 14일')
+    expect(screen.getByTestId('program-task-journal')).toHaveAttribute('data-done', 'false')
+    await user.click(screen.getByTestId('program-task-journal'))
+    expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-05')
+  })
+
+  it('자정~새벽 4시에 꿈 일기 줄을 눌러도 쓰다 만 기록은 제 날짜 그대로 불러온다', async () => {
+    const user = userEvent.setup()
+    vi.setSystemTime(new Date(2026, 11, 6, 0, 20, 0))
+    localStorage.setItem('lucid.draft.v1', JSON.stringify({ date: '2026-12-03', content: '물속을 걸었다' }))
+    seed({ settings: program('2026-12-01') })
+    renderWithEditor('/practice/program')
+    await user.click(screen.getByTestId('program-task-journal'))
+    expect(screen.getByTestId('editor-date')).toHaveValue('2026-12-03')
+    expect(screen.getByTestId('editor-content')).toHaveValue('물속을 걸었다')
+    expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent('12월 3일 (목) 날짜로 쓰다 만 기록을 불러왔어요.')
+    expect(screen.getByTestId('editor-draft-notice')).not.toHaveTextContent('고른 날')
+  })
+
   it('기록이 생기면 오늘 할 일이 바로 완료로 바뀐다', async () => {
     seed({ settings: { ...program(TODAY), rcPerDay: 2 } })
     renderAt('/practice/program')
@@ -613,7 +649,7 @@ describe('ProgramScreen: 마친 뒤', () => {
       settings: { ...program(dayKey(16)), rcPerDay: 1 },
       dreams: [
         dream('2026-11-17', true), // 시작 전
-        dream('2026-11-18'), // 1일차 아침: 첫 밤 전이라 꿈 수에는 들지 않아요 (꿈을 기록한 날로는 셉니다)
+        dream('2026-11-18'), // 1일차 아침: 첫 밤 전이라 꿈 수와 꿈을 기록한 날에는 들지 않아요 (1일차의 꿈 일기 칸은 체크돼요)
         dream('2026-11-20'),
         dream('2026-11-25'),
         dream('2026-11-28', true),
@@ -631,7 +667,7 @@ describe('ProgramScreen: 마친 뒤', () => {
 
     expect(screen.getByTestId('program-finished')).toHaveTextContent('2주를 마쳤어요')
     expect(screen.getByTestId('program-dates')).toHaveTextContent('11월 18일 (수) ~ 12월 1일 (화)')
-    // 꿈은 그 주의 밤 다음 날 아침의 기록: 1주차는 11월 19일 ~ 25일, 2주차는 11월 26일 ~ 12월 2일 아침이에요.
+    // 꿈 수와 꿈을 기록한 날은 그 주의 밤 다음 날 아침의 기록: 1주차는 11월 19일 ~ 25일, 2주차는 11월 26일 ~ 12월 2일 아침이에요.
     expect(screen.getByTestId('program-summary-dreams-1')).toHaveTextContent('꿈 2편 · 자각몽 0회')
     expect(screen.getByTestId('program-summary-dream-dates-1')).toHaveTextContent('11월 19일 (목) ~ 11월 25일 (수) 아침의 꿈')
     expect(screen.getByTestId('program-summary-effort-1')).toHaveTextContent('꿈을 기록한 날 2/7일 · 마친 할 일 3/14개')
@@ -650,6 +686,22 @@ describe('ProgramScreen: 마친 뒤', () => {
     expect(screen.queryByTestId('program-tasks')).not.toBeInTheDocument()
     expect(screen.queryByTestId('program-start-today')).not.toBeInTheDocument()
     expect(screen.queryByTestId('program-quit')).not.toBeInTheDocument()
+  })
+
+  it("꿈을 기록한 날도 꿈과 같은 아침으로 세어, '꿈 0편' 옆에 기록한 날이 붙지 않는다", () => {
+    // 1일차(11월 18일) 아침의 꿈과 8일차(11월 25일) 아침의 자각몽만 있어요.
+    seed({ settings: program(dayKey(16)), dreams: [dream('2026-11-18'), dream('2026-11-25', true)] })
+    renderAt('/practice/program')
+    expect(screen.getByTestId('program-summary-dreams-1')).toHaveTextContent('꿈 1편 · 자각몽 1회')
+    expect(screen.getByTestId('program-summary-effort-1')).toHaveTextContent('꿈을 기록한 날 1/7일')
+    expect(screen.getByTestId('program-summary-dreams-2')).toHaveTextContent('꿈 0편 · 자각몽 0회')
+    expect(screen.getByTestId('program-summary-effort-2')).toHaveTextContent('꿈을 기록한 날 0/7일')
+    // 할 일은 그 주의 날로 세므로 1일차·8일차의 꿈 일기는 그대로 체크돼요. 안내 글이 그 차이를 알려 줘요.
+    expect(screen.getByTestId('program-summary-effort-1')).toHaveTextContent('마친 할 일 1/14개')
+    expect(screen.getByTestId('program-summary-effort-2')).toHaveTextContent('마친 할 일 1/21개')
+    const note = screen.getByTestId('program-summary')
+    expect(note).toHaveTextContent('꿈 수와 꿈을 기록한 날은 그 주의 밤을 보내고 맞은 아침의 날짜로 세요')
+    expect(note).toHaveTextContent('마친 할 일은 주차 옆에 적힌 그 주의 날짜로 세요')
   })
 
   it('닫으면 프로그램을 정리하고 화면을 떠난다', async () => {
@@ -735,6 +787,158 @@ describe('ProgramScreen: 마친 뒤', () => {
     moveClockTo(new Date(2026, 11, 5, 4, 0, 0))
     expect(await screen.findByTestId('program-finished')).toBeInTheDocument()
     expect(screen.queryByTestId('program-active')).not.toBeInTheDocument()
+  })
+})
+
+describe('ProgramScreen: 제목과 초점', () => {
+  /** 화면의 제목들을 차례대로: 'H2:오늘 할 일 0/2' */
+  function headings(): string[] {
+    return screen.getAllByRole('heading').map((h) => `${h.tagName}:${h.textContent ?? ''}`)
+  }
+
+  /** 초점이 el 로 옮겨졌고, 그때 화면을 굴리지 않았는지 */
+  function expectFocusedWithoutScroll(el: HTMLElement, focus: MockInstance<HTMLElement['focus']>): void {
+    expect(el).toHaveFocus()
+    expect(el).toHaveAttribute('tabindex', '-1')
+    const i = focus.mock.contexts.lastIndexOf(el)
+    expect(i).toBeGreaterThanOrEqual(0)
+    expect(focus.mock.calls[i]).toEqual([{ preventScroll: true }])
+  }
+
+  it('묶음 제목은 화면 낭독기로 건너다닐 수 있는 제목이고, 그 안의 카드 제목은 한 단계 아래예요', () => {
+    seed({ settings: program(dayKey(8)) })
+    const active = renderAt('/practice/program')
+    expect(headings()).toEqual([
+      'H1:2주 훈련 프로그램',
+      'H2:9일차 / 14일',
+      'H2:오늘 할 일 0/3',
+      'H2:이번 주 목표',
+      'H2:1주차 목표',
+      'H2:14일 진행',
+    ])
+    expect(screen.getByRole('heading', { level: 2, name: '오늘 할 일 0/3' })).toHaveClass('section-title')
+    expect(screen.getByRole('heading', { level: 2, name: '14일 진행' })).toHaveClass('section-title')
+    active.unmount()
+
+    seed()
+    const intro = renderAt('/practice/program')
+    expect(headings()).toEqual([
+      'H1:2주 훈련 프로그램',
+      `H2:${PROGRAM_INTRO.lead}`,
+      'H2:2주 동안 하는 일',
+      'H3:1주차 기록과 관찰',
+      'H3:2주차 기법 더하기',
+      `H2:${PROGRAM_EVIDENCE.title}`,
+      'H2:시작하기 전에',
+    ])
+    expect(screen.getByRole('heading', { level: 3, name: '1주차 기록과 관찰' })).toBeInTheDocument()
+    intro.unmount()
+
+    seed({ settings: program('2026-12-05') })
+    const upcoming = renderAt('/practice/program')
+    expect(headings()).toEqual([
+      'H1:2주 훈련 프로그램',
+      'H2:내일부터 시작해요',
+      'H2:2주 동안 하는 일',
+      'H3:1주차 기록과 관찰',
+      'H3:2주차 기법 더하기',
+    ])
+    upcoming.unmount()
+
+    seed({ settings: program(dayKey(16)) })
+    const finished = renderAt('/practice/program')
+    expect(headings()).toEqual([
+      'H1:2주 훈련 프로그램',
+      'H2:2주를 마쳤어요',
+      'H2:내 2주 기록',
+      'H2:14일 진행',
+      'H2:한 번 더 해 볼까요?',
+    ])
+    finished.unmount()
+
+    // 다른 화면의 묶음 제목은 예전 그대로(제목이 아닌 div)예요.
+    seed()
+    renderAt('/')
+    expect(screen.getByText('오늘의 루틴').closest('.section-title')?.tagName).toBe('DIV')
+    expect(screen.queryByRole('heading', { name: '오늘의 루틴' })).not.toBeInTheDocument()
+  })
+
+  it('시작하면 새 화면의 제목으로 초점을 옮긴다 (내일부터 시작도)', async () => {
+    const user = userEvent.setup()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    vi.setSystemTime(new Date(2026, 11, 4, 20, 0, 0))
+    seed()
+    const first = renderAt('/practice/program')
+    // 들어오기만 했을 때는 초점을 옮기지 않아요.
+    expect(document.body).toHaveFocus()
+
+    await tap(user, 'program-start-tomorrow')
+    expectFocusedWithoutScroll(await screen.findByRole('heading', { level: 2, name: '내일부터 시작해요' }), focus)
+    first.unmount()
+
+    vi.setSystemTime(NOW)
+    seed()
+    renderAt('/practice/program')
+    await tap(user, 'program-start-today')
+    expectFocusedWithoutScroll(await screen.findByTestId('program-day'), focus)
+  })
+
+  it('시작 날짜를 바꾸거나 취소해도 새 화면의 제목으로 초점을 옮긴다', async () => {
+    const user = userEvent.setup()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    seed({ settings: program('2026-12-05') })
+    const first = renderAt('/practice/program')
+    expect(document.body).toHaveFocus()
+    await tap(user, 'program-start-now')
+    expectFocusedWithoutScroll(await screen.findByTestId('program-day'), focus)
+    first.unmount()
+
+    seed({ settings: program('2026-12-05') })
+    renderAt('/practice/program')
+    await tap(user, 'program-cancel')
+    expectFocusedWithoutScroll(await screen.findByRole('heading', { level: 2, name: PROGRAM_INTRO.lead }), focus)
+  })
+
+  it('그만두면 소개 화면의 제목으로 초점을 옮긴다', async () => {
+    const user = userEvent.setup()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    seed({ settings: program(dayKey(2)) })
+    renderAt('/practice/program')
+    await user.click(screen.getByTestId('program-quit'))
+    await user.click(within(screen.getByTestId('confirm-dialog')).getByRole('button', { name: '그만두기' }))
+    expectFocusedWithoutScroll(await screen.findByRole('heading', { level: 2, name: PROGRAM_INTRO.lead }), focus)
+  })
+
+  it("'다시 시작하기' 를 누르면 그 카드의 제목으로, 시작하면 새 화면의 제목으로 초점을 옮긴다", async () => {
+    const user = userEvent.setup()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    seed({ settings: program(dayKey(16)) })
+    renderAt('/practice/program')
+    expect(document.body).toHaveFocus()
+    await user.click(screen.getByTestId('program-restart'))
+    expectFocusedWithoutScroll(screen.getByRole('heading', { level: 2, name: '한 번 더 해 볼까요?' }), focus)
+
+    await tap(user, 'program-start-today')
+    expectFocusedWithoutScroll(await screen.findByTestId('program-day'), focus)
+  })
+
+  it('시각이 지나 저절로 단계가 바뀔 때는 초점을 옮기지 않는다', async () => {
+    const user = userEvent.setup()
+    vi.setSystemTime(new Date(2026, 11, 4, 20, 0, 0))
+    seed()
+    renderAt('/practice/program')
+    await tap(user, 'program-start-tomorrow')
+    const upcomingTitle = await screen.findByRole('heading', { level: 2, name: '내일부터 시작해요' })
+    expect(upcomingTitle).toHaveFocus()
+
+    // 다음 날 새벽 4시: 1일차가 되지만 초점은 그대로 둡니다.
+    moveClockTo(new Date(2026, 11, 5, 4, 0, 0))
+    const day = await screen.findByTestId('program-day')
+    expect(day).not.toHaveFocus()
+    // 14일차가 끝나 요약으로 바뀔 때도 마찬가지예요.
+    moveClockTo(new Date(2026, 11, 19, 4, 0, 0))
+    expect(await screen.findByTestId('program-finished')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 2, name: '2주를 마쳤어요' })).not.toHaveFocus()
   })
 })
 
