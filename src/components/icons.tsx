@@ -176,6 +176,17 @@ export const IconSound = (p: IconProps) =>
     p,
   )
 
+/** 말하는 사람: 음성 안내. (IconSound 는 소리 신호 자체를 뜻하므로 따로 둡니다) */
+export const IconVoice = (p: IconProps) =>
+  base(
+    <>
+      <circle cx="9.5" cy="8" r="3.5" />
+      <path d="M3.5 20v-.5A5.5 5.5 0 0 1 9 14h1a5.5 5.5 0 0 1 5.5 5.5v.5" />
+      <path d="M16.5 5.5a3.5 3.5 0 0 1 0 5M19 3a7 7 0 0 1 0 10" />
+    </>,
+    p,
+  )
+
 export const IconAlarm = (p: IconProps) =>
   base(
     <>

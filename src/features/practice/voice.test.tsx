@@ -5,14 +5,14 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastHost } from '../../components/ui'
 import { MILD_PHRASE } from '../../content/techniques'
-import { hapticBuzz } from '../../lib/platform'
+import { hapticBuzz, setKeepAwake } from '../../lib/platform'
 import { sanitizeSettings } from '../../lib/sanitize'
 import { __resetStoreForTests, actions, getState } from '../../lib/store'
-import { estimateSpeechMs, stopSpeaking, type SpeechRecord } from '../../lib/tts'
+import { FAKE_LATE_REPORT_MS, FAKE_LATE_START_MS, estimateSpeechMs, stopSpeaking, ttsStatus, type SpeechRecord } from '../../lib/tts'
 import { DEFAULT_SETTINGS } from '../../lib/types'
 import { CueTrainingScreen, MildScreen, SsildScreen } from './PracticeScreen'
 import { CUE_GUIDE_LINES, CUE_LINE_MS, CUE_PAUSE_TEXT, SENSE_HINT, buildCueTimeline, buildSsildTimeline } from './timelines'
-import { useVoiceGuide, type SayResult, type VoiceGuide } from './useVoiceGuide'
+import { START_DEADLINE_MS, WATCHDOG_EXTRA_MS, useVoiceGuide, type SayResult, type VoiceGuide } from './useVoiceGuide'
 import {
   CUE_UNGUIDED_VOICE,
   CUE_VOICE_AFTER_CUE_MS,
@@ -23,6 +23,11 @@ import {
   ssildVoiceLine,
 } from './voiceScript'
 
+// 엔진을 붙잡아 두려고 상태를 묻는지 셀 수 있게, 진짜 ttsStatus 를 감싸 둡니다.
+vi.mock('../../lib/tts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../lib/tts')>()
+  return { ...original, ttsStatus: vi.fn(original.ttsStatus) }
+})
 vi.mock('../../lib/platform', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../lib/platform')>()
   return {
@@ -42,7 +47,7 @@ vi.mock('../../lib/platform', async (importOriginal) => {
 type TestWindow = Window & { __lucidSounds?: string[]; __lucidSpeech?: SpeechRecord[] }
 
 const MODE_KEY = 'lucid.test.speech'
-/** 어림한 시간이 5.4초인 문장 (감시 타이머와 "늦음" 기준을 따져 보기 좋은 길이) */
+/** 어림한 시간이 4초쯤인 문장 (감시 타이머와 "늦음" 기준을 따져 보기 좋은 길이) */
 const LONG_LINE = SENSE_HINT.sight
 
 function played(name: string): number {
@@ -53,10 +58,6 @@ function spoken(): SpeechRecord[] {
 }
 function texts(): string[] {
   return spoken().map((r) => r.text)
-}
-/** 동시에 두 문장을 말하고 있던 순간이 없었는지 */
-function expectNoOverlap(): void {
-  expect(spoken().filter((r) => r.end === 'speaking').length).toBeLessThanOrEqual(1)
 }
 
 function LocationProbe() {
@@ -289,7 +290,6 @@ describe('useVoiceGuide', () => {
     for (let i = 0; i < 6; i++) {
       all.push(say(LONG_LINE))
       await advance(500)
-      expectNoOverlap()
     }
     expect(all.slice(0, 5).map((s) => s.result)).toEqual(['cut', 'cut', 'cut', 'cut', 'cut'])
     await advance(estimateSpeechMs(LONG_LINE))
@@ -328,7 +328,7 @@ describe('useVoiceGuide', () => {
 
   it('끝났다는 소식이 오지 않는 엔진: 기다리다 엔진을 멈추고 실패로 보고, 두 번이면 더 말하지 않아요', async () => {
     const { say, voice } = await mount('hang')
-    const watchdog = estimateSpeechMs('시각') * 1.5 + 4_000
+    const watchdog = estimateSpeechMs('시각') * 1.5 + WATCHDOG_EXTRA_MS
     const first = say('시각')
     await advance(watchdog - 1)
     expect(first.result).toBeNull()
@@ -362,12 +362,74 @@ describe('useVoiceGuide', () => {
     expect(voice().state).toBe('failed')
   })
 
+  it('끝났다는 소식만 늦은 엔진: 읽기 시작한 문장이면 늦게 끊어도 실패로 세지 않아요', async () => {
+    const { say, voice } = await mount('late')
+    const all = []
+    for (const word of ['시각', '청각', '촉각']) {
+      all.push(say(word))
+      await advance(3_000)
+    }
+    expect(all.slice(0, 2).map((s) => s.result)).toEqual(['cut', 'cut'])
+    expect(voice()).toMatchObject({ state: 'ready', active: true })
+    await advance(FAKE_LATE_REPORT_MS + 1_000)
+    expect(all[2].result).toBe('done')
+    expect(spoken().map((r) => r.end)).toEqual(['cancelled', 'cancelled', 'done'])
+  })
+
+  it('읽기 시작했다는 소식을 보내는 엔진이면, 시작조차 하지 않는 긴 문장은 감시 타이머까지 기다리지 않아요', async () => {
+    const { say, voice } = await mount('korean')
+    const first = say('시각')
+    await advance(estimateSpeechMs('시각'))
+    expect(first.result).toBe('done')
+
+    // 엔진이 갑자기 말을 하지 않게 된 경우: 긴 문장도 START_DEADLINE_MS 에 실패로 보고 틱으로 넘길 수 있어요
+    localStorage.setItem(MODE_KEY, 'hang')
+    const watchdog = estimateSpeechMs(LONG_LINE) * 1.5 + WATCHDOG_EXTRA_MS
+    expect(watchdog).toBeGreaterThan(START_DEADLINE_MS + 5_000)
+    const second = say(LONG_LINE)
+    await advance(START_DEADLINE_MS - 1)
+    expect(second.result).toBeNull()
+    await advance(1)
+    expect(second.result).toBe('failed')
+    expect(spoken()[1].end).toBe('cancelled')
+    expect(voice().state).toBe('ready')
+
+    // 늦게라도 읽기 시작하는 엔진은 일찍 끊지 않아요
+    localStorage.setItem(MODE_KEY, 'late')
+    const longer = `${LONG_LINE} ${LONG_LINE}`
+    const doneAt = FAKE_LATE_START_MS + estimateSpeechMs(longer) + FAKE_LATE_REPORT_MS
+    expect(doneAt).toBeGreaterThan(START_DEADLINE_MS + 1_000)
+    const third = say(longer)
+    await advance(START_DEADLINE_MS + 1_000) // 1초에 읽기 시작했으니, 시작 기한이 지나도 끊지 않아요
+    expect(third.result).toBeNull()
+    expect(spoken()[2].end).toBe('speaking')
+    await advance(doneAt - START_DEADLINE_MS - 1_000)
+    expect(third.result).toBe('done')
+  })
+
+  it('읽기 시작했다는 소식을 아직 본 적이 없으면 감시 타이머만 써요 (예전 앱과 같아요)', async () => {
+    const { say } = await mount('hang')
+    const said = say(LONG_LINE)
+    await advance(START_DEADLINE_MS + 1_000)
+    expect(said.result).toBeNull()
+    await advance(estimateSpeechMs(LONG_LINE) * 1.5 + WATCHDOG_EXTRA_MS)
+    expect(said.result).toBe('failed')
+  })
+
+  it('엔진에 새로 연결하는 동안(네이티브는 6초까지 기다려요)에는 감시 타이머가 먼저 끊지 않아요', async () => {
+    const { say } = await mount('hang')
+    const said = say('시각')
+    await advance(6_000 + estimateSpeechMs('시각') * 1.5)
+    expect(said.result).toBeNull()
+    expect(spoken()[0].end).toBe('speaking')
+  })
+
   it('앱이 가려져서 끊긴 문장은 늦었더라도 실패로 세지 않아요', async () => {
     const { say, voice } = await mount('hang')
     const estimate = estimateSpeechMs(LONG_LINE)
     for (let i = 0; i < 3; i++) {
       const said = say(LONG_LINE)
-      await advance(estimate * 1.5 + 2_000) // 늦었지만, 감시 타이머(어림×1.5 + 4초)보다는 이른 때
+      await advance(estimate * 1.5 + 2_000) // 늦었지만, 감시 타이머(어림×1.5 + WATCHDOG_EXTRA_MS)보다는 이른 때
       expect(said.result).toBeNull()
       await act(async () => {
         document.dispatchEvent(new Event('visibilitychange'))
@@ -476,6 +538,33 @@ describe('useVoiceGuide', () => {
     expect(spoken()).toHaveLength(2)
   })
 
+  it('음성 안내를 쓰는 동안에는 4분마다 엔진 상태를 물어, 엔진과의 연결이 쉬다 끊기지 않게 해요', async () => {
+    const { hook } = await mount()
+    const base = vi.mocked(ttsStatus).mock.calls.length
+    await advance(4 * 60_000 - 1)
+    expect(ttsStatus).toHaveBeenCalledTimes(base)
+    await advance(1)
+    expect(ttsStatus).toHaveBeenCalledTimes(base + 1)
+    // 앱이 가려져 있는 동안에는 묻지 않아요.
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await advance(4 * 60_000)
+    expect(ttsStatus).toHaveBeenCalledTimes(base + 1)
+    visibility.mockRestore()
+    await advance(4 * 60_000)
+    expect(ttsStatus).toHaveBeenCalledTimes(base + 2)
+    // 화면을 떠나면 그만 물어요.
+    hook.unmount()
+    await advance(20 * 60_000)
+    expect(ttsStatus).toHaveBeenCalledTimes(base + 2)
+  })
+
+  it('음성 안내가 꺼져 있으면 엔진을 붙잡아 두지 않아요', async () => {
+    await mount('korean', false)
+    const base = vi.mocked(ttsStatus).mock.calls.length
+    await advance(20 * 60_000)
+    expect(ttsStatus).toHaveBeenCalledTimes(base)
+  })
+
   it('휴대폰 음성 설정에 다녀오면(앱으로 돌아오면) 음성을 다시 확인해요', async () => {
     const { voice } = await mount('no-korean')
     expect(voice().state).toBe('no-korean')
@@ -503,7 +592,8 @@ describe('SSILD 음성 안내', () => {
   it('틱 대신 감각 이름을 말하고, 느린 주기 첫 바퀴에서만 안내 문장까지 읽어요', async () => {
     const user = fakeUser()
     await open('/practice/ssild')
-    expect(screen.getByTestId('ssild-voice-note')).toBeInTheDocument()
+    // 음성이 나오지 않을 때 돌아가는 틱의 뜻도 미리 알려 둬요.
+    expect(screen.getByTestId('ssild-voice-note')).toHaveTextContent('틱으로 알려요(1번 시각, 2번 청각, 3번 촉각)')
     await user.click(screen.getByTestId('ssild-start'))
     await advance(100)
     expect(texts()).toEqual(['시각'])
@@ -515,7 +605,6 @@ describe('SSILD 음성 안내', () => {
     expect(texts()[12]).toBe(`느린 주기. 시각. ${SENSE_HINT.sight}.`)
     await advanceSeconds(60) // 느린 주기 2 의 시각 (96초~)
     expect(texts().slice(13, 16)).toEqual([`청각. ${SENSE_HINT.sound}.`, `촉각. ${SENSE_HINT.touch}.`, '시각'])
-    expectNoOverlap()
 
     await advanceSeconds(180) // 끝 (276초)
     expect(screen.getByTestId('ssild-finish')).toBeInTheDocument()
@@ -526,9 +615,26 @@ describe('SSILD 음성 안내', () => {
     expect(texts()[24]).toBe(SSILD_FINISH_VOICE)
     expect(spoken().every((r, i) => i === 24 || r.end === 'done')).toBe(true)
 
-    // 완료를 누르면 말하던 것을 멈춰요.
+    // 완료를 누르면 말하던 것을 멈추고, 화면도 꺼질 수 있게 놓아 줘요.
     await tap(user, 'ssild-done')
     expect(spoken()[24].end).toBe('cancelled')
+    expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+  })
+
+  it('마무리 문장을 읽는 동안에는 화면이 꺼지지 않게 하고, 다 읽으면 놓아 줘요', async () => {
+    const user = fakeUser()
+    await open('/practice/ssild')
+    await user.click(screen.getByTestId('ssild-start'))
+    await advanceSeconds(277)
+    expect(screen.getByTestId('ssild-finish')).toBeInTheDocument()
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    await advanceSeconds(3) // 종소리가 끝난 뒤 마무리 문장을 읽는 중
+    expect(spoken()[24]).toMatchObject({ text: SSILD_FINISH_VOICE, end: 'speaking' })
+    expect(setKeepAwake).toHaveBeenLastCalledWith(true)
+    await advance(estimateSpeechMs(SSILD_FINISH_VOICE))
+    expect(spoken()[24].end).toBe('done')
+    expect(setKeepAwake).toHaveBeenLastCalledWith(false)
+    expect(screen.getByTestId('ssild-finish')).toBeInTheDocument()
   })
 
   it('켜지 않았다면 한국어 음성이 있어도 지금까지와 똑같이 틱으로 안내해요', async () => {
@@ -577,7 +683,6 @@ describe('SSILD 음성 안내', () => {
     expect(texts()).toHaveLength(2)
     expect(played('bell')).toBe(0)
     expect(played('tick')).toBe(0)
-    expectNoOverlap()
   })
 
   it('그만하기와 화면 떠나기는 말을 바로 멈춰요', async () => {
@@ -671,6 +776,23 @@ describe('SSILD 음성 안내', () => {
     expect(hapticBuzz).toHaveBeenCalledTimes(25) // 단계 24번 + 끝
   })
 
+  it('느리게 시작하고 끝났다는 소식도 늦은 엔진이어도, 빠른 주기의 감각 이름을 모두 말하고 틱으로 돌아가지 않아요', async () => {
+    const user = fakeUser()
+    await open('/practice/ssild', 'late')
+    await user.click(screen.getByTestId('ssild-start'))
+    await advanceSeconds(37) // 빠른 주기 네 바퀴(36초)가 지나고 느린 주기의 첫 문장을 읽는 중
+    const quick = ['시각', '청각', '촉각', '시각', '청각', '촉각', '시각', '청각', '촉각', '시각', '청각', '촉각']
+    expect(texts().slice(0, 12)).toEqual(quick)
+    // 끝났다는 소식이 3초보다 늦게 와서 다음 단계가 끊었지만, 모두 읽기 시작한 뒤였어요.
+    expect(spoken().slice(0, 12).every((r) => r.end === 'cancelled')).toBe(true)
+    expect(played('tick')).toBe(0)
+    expect(screen.queryByText('음성이 나오지 않아 소리와 진동으로 안내하고 있어요.')).not.toBeInTheDocument()
+    await advanceSeconds(19)
+    expect(spoken()[12]).toMatchObject({ text: `느린 주기. 시각. ${SENSE_HINT.sight}.`, end: 'done' })
+    expect(played('tick')).toBe(0)
+    expect(screen.queryByText('음성이 나오지 않아 소리와 진동으로 안내하고 있어요.')).not.toBeInTheDocument()
+  })
+
   it('끝났다는 소식을 보내지 않는 엔진이어도 주기는 그대로 흐르고, 두 단계 뒤부터는 틱으로 돌아가요', async () => {
     const user = fakeUser()
     await open('/practice/ssild', 'hang')
@@ -733,13 +855,18 @@ describe('SSILD 음성 안내', () => {
     expect(texts()).toHaveLength(0)
   })
 
-  it('StrictMode 에서도 두 문장이 겹치지 않아요', async () => {
+  // 한 번에 한 문장만 읽는 것은 엔진이 보장해요(새 문장이 앞 문장을 끊음). 여기서는 훅이 문장을 두 번 넘기지 않는지 봅니다.
+  it('StrictMode 에서도 단계마다 한 번씩 끝까지 읽어요', async () => {
     const user = fakeUser()
     await open('/practice/ssild', 'korean', true)
     await user.click(screen.getByTestId('ssild-start'))
     await advanceSeconds(7)
-    expectNoOverlap()
-    expect(spoken().filter((r) => r.end !== 'cancelled').map((r) => r.text)).toEqual(['시각', '청각', '촉각'])
+    expect(spoken().filter((r) => r.end === 'done').map((r) => r.text)).toEqual(['시각', '청각', '촉각'])
+    // 개발 모드에서만 이펙트를 한 번 더 실행하면서 첫 문장을 곧바로 다시 말해요. 그 밖에 끊긴 문장은 없어요.
+    const cancelled = spoken().filter((r) => r.end === 'cancelled')
+    expect(cancelled.length).toBeLessThanOrEqual(1)
+    if (cancelled.length === 1) expect(spoken()[0]).toBe(cancelled[0])
+    expect(spoken().length).toBe(3 + cancelled.length)
     expect(played('tick')).toBe(0)
   })
 })
@@ -795,6 +922,13 @@ describe('소리 신호 훈련 음성 안내', () => {
     renderAt('/practice/cue-training')
     await act(async () => {})
     expect(screen.queryByTestId('cue-voice-note')).not.toBeInTheDocument()
+    // 헤더의 음성 안내 스위치는 '신호 들어보기'의 스피커 아이콘과 다른 아이콘을 써요. (꺼져 있어도 "신호 소리 꺼짐"으로 읽히지 않게)
+    const toggle = screen.getByTestId('voice-toggle')
+    expect(toggle).toHaveAttribute('aria-label', '음성 안내')
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    const icon = (el: HTMLElement): string => el.querySelector('svg')?.innerHTML ?? ''
+    expect(icon(toggle)).not.toBe('')
+    expect(icon(toggle)).not.toBe(icon(screen.getByTestId('cue-play')))
     await start(user)
     await advanceSeconds(80)
     expect(texts()).toHaveLength(0)
@@ -816,7 +950,6 @@ describe('소리 신호 훈련 음성 안내', () => {
     expect(played('cue')).toBe(2)
     await advanceSeconds(20)
     expect(texts()).toHaveLength(2)
-    expectNoOverlap()
   })
 
   it('돌아오자마자 놓친 신호가 울렸다면, 제때인 문장이라도 신호 위에 겹쳐 읽지 않아요', async () => {
@@ -954,9 +1087,7 @@ describe('MILD 음성 안내', () => {
       const shown = plain(screen.getByTestId('mild-screen').textContent ?? '')
       for (const sentence of line.split(/(?<=[.?])\s+/)) expect(shown).toContain(plain(sentence))
     }
-    expectNoOverlap()
     await tap(user, 'mild-done')
-    expectNoOverlap()
     expect(spoken()[4].end).toBe('cancelled')
     expect(texts()).toHaveLength(5)
   })
@@ -1044,7 +1175,8 @@ describe('MILD 음성 안내', () => {
     await tap(user, 'mild-next')
     await advance(500)
     expect(texts()).toHaveLength(2)
-    expectNoOverlap()
+    // 첫 단계의 문장은 다음 단계로 넘어가며 끊었고, 지금은 둘째 단계의 문장만 읽고 있어요.
+    expect(spoken().map((r) => r.end)).toEqual(['cancelled', 'speaking'])
   })
 
   it('말하기에 두 번 실패하면 그 뒤 단계에서는 시도하지 않고, 화면으로 안내한다고 알려요', async () => {

@@ -215,6 +215,10 @@ export function SsildScreen() {
   /** 주기가 제시간에 끝나서, 완료를 누르기 전에 이미 기록을 남겼는지 */
   const [autoRecorded, setAutoRecorded] = useState(false)
   const voice = useVoiceGuide()
+  /** 마무리 문장을 읽고 있거나 읽으려고 기다리는 중인지 */
+  const [finishVoice, setFinishVoice] = useState(false)
+  // 진행 화면이 화면 꺼짐 방지를 놓은 뒤에도, 마무리 문장을 다 읽을 때까지는 화면이 꺼져서 말이 끊기지 않게 합니다.
+  useKeepAwake(view === 'finish' && finishVoice)
   // 그만하기 자리에 시작 버튼이 다시 나타나므로, 연달아 눌러도 곧바로 다시 시작되지 않게 잠깐 잠가 둡니다.
   const restartArmed = useArmed(stops)
   const canStart = stops === 0 || restartArmed
@@ -242,7 +246,11 @@ export function SsildScreen() {
         playSound('bell')
         void hapticBuzz(400)
         // 눈을 뜨지 않고 그대로 잠들 수 있게, 종소리가 끝난 뒤에 화면의 마무리 문장을 읽어 줍니다.
-        void voice.say(SSILD_FINISH_VOICE, { delayMs: BELL_CLEAR_MS })
+        // say() 는 언제나 끝나므로(다 읽음·실패·감시 타이머·끊김) 화면 꺼짐 방지가 켜진 채로 남지 않아요.
+        if (voice.active) {
+          setFinishVoice(true)
+          void voice.say(SSILD_FINISH_VOICE, { delayMs: BELL_CLEAR_MS }).finally(() => setFinishVoice(false))
+        }
         // 안내대로 완료를 누르지 않고 그대로 잠들어도 기록이 남고, 다시 잠든 것으로 처리되게 합니다.
         if (!loggedRef.current && timeline) {
           loggedRef.current = true
@@ -404,7 +412,8 @@ export function SsildScreen() {
         {voice.active ? (
           <p className="small" data-testid="ssild-voice-note">
             눈을 감고 있어도 알 수 있게 음성과 진동으로 알려 드려요. 감각이 바뀔 때마다 ‘시각’, ‘청각’, ‘촉각’ 하고 말해
-            주고, 느린 주기의 첫 바퀴에서는 짧은 안내도 함께 읽어요. 모두 끝나면 종소리가 울려요.
+            주고, 느린 주기의 첫 바퀴에서는 짧은 안내도 함께 읽어요. 음성이 나오지 않을 때는 틱으로 알려요(1번 시각, 2번
+            청각, 3번 촉각). 모두 끝나면 종소리가 울려요.
           </p>
         ) : (
           <p className="small">

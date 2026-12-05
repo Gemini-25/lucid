@@ -2,7 +2,7 @@
  * 네이티브(안드로이드) 기능 래퍼. 브라우저에서도 예외 없이 동작합니다.
  */
 import { App } from '@capacitor/app'
-import { Capacitor, registerPlugin } from '@capacitor/core'
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
 import { getState } from './store'
 
@@ -14,10 +14,18 @@ export interface LucidNativePlugin {
   allowSleep(): Promise<void>
   /** available: TTS 엔진에 연결됨 · korean: 기기 안에 설치된 한국어 음성으로 바로 읽을 수 있음 */
   ttsStatus(): Promise<{ available: boolean; korean: boolean }>
-  /** 끝까지 읽었을 때만 completed=true. 아니면 reason 에 까닭이 담깁니다 (lib/tts.ts 참고). */
-  ttsSpeak(options: { text: string }): Promise<{ completed: boolean; reason?: string }>
+  /**
+   * 끝까지 읽었을 때만 completed=true. 아니면 reason 에 까닭이 담깁니다 (lib/tts.ts 참고).
+   * token 을 주면, 엔진이 이 문장을 읽기 시작할 때 'ttsStart' 이벤트로 그 token 을 돌려줍니다.
+   */
+  ttsSpeak(options: { text: string; token?: string }): Promise<{ completed: boolean; reason?: string }>
   ttsStop(): Promise<void>
   ttsOpenSettings(): Promise<{ opened: boolean }>
+  /** ttsStart: ttsSpeak 에 넘긴 token 의 문장을 엔진이 읽기 시작함 (UtteranceProgressListener.onStart) */
+  addListener(
+    eventName: 'ttsStart',
+    listener: (event: { token?: string } | undefined) => void,
+  ): Promise<PluginListenerHandle>
 }
 /** registerPlugin 은 이름마다 한 번만 부를 수 있어서, 음성 안내(lib/tts.ts)도 이 객체를 가져다 씁니다. */
 export const LucidNative = registerPlugin<LucidNativePlugin>('LucidNative')

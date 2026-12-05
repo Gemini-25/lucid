@@ -21,11 +21,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 웹 코드(src/lib/platform.ts, src/lib/tts.ts)에서 호출하는 작은 네이티브 기능 모음.
  * - keepAwake / allowSleep: 안내 세션 중 화면이 꺼지지 않게 합니다.
  * - tts*: 눈을 감고 하는 세션의 안내 문장을 한국어 음성으로 읽습니다. (휴대폰에 설치된 TTS 엔진 사용)
+ *   읽기 시작하면 "ttsStart" 이벤트로 ttsSpeak 에 받은 token 을 돌려줍니다.
  */
 @CapacitorPlugin(name = "LucidNative")
 public class LucidNativePlugin extends Plugin {
@@ -66,7 +68,8 @@ public class LucidNativePlugin extends Plugin {
     //  - 아래 "tts 스레드 전용" 필드는 전용 HandlerThread("LucidTts") 에서만 읽고 씁니다.
     //    @PluginMethod(Capacitor 플러그인 스레드), 생명주기 훅(메인 스레드), OnInitListener(생성자 안/메인/바인더 스레드),
     //    UtteranceProgressListener(바인더 스레드)는 모두 post() 로 넘기기만 합니다.
-    //  - 나중에 보내는 PluginCall 응답은 메인 스레드에서 보냅니다 (finish()).
+    //    (예외: 플러그인이 정리돼 post() 할 곳이 없을 때, 늦게 연결된 인스턴스는 OnInitListener 가 그 자리에서 닫습니다.)
+    //  - 나중에 보내는 PluginCall 응답은 메인 스레드에서 보냅니다 (finish()). "ttsStart" 이벤트도 같은 순서로 보냅니다 (notifyStart()).
     //  - 어떤 경로에서도 예외가 밖으로 나가지 않게 합니다. (플러그인 메서드에서 예외가 나가면 Capacitor 가 다시 던집니다.)
     //
     // 약속
@@ -113,6 +116,8 @@ public class LucidNativePlugin extends Plugin {
     private final List<Runnable> waiters = new ArrayList<>();
     private PluginCall speakCall = null;
     private String speakId = null;
+    /** 웹 쪽이 ttsSpeak 에 넘긴 token. 이 발화를 읽기 시작하면 "ttsStart" 이벤트로 돌려줍니다. 없으면 null */
+    private String speakToken = null;
     private Runnable speakTimeout = null;
     private int seq = 0;
     /** 플러그인 정리(handleOnDestroy)가 끝났는지. 그 뒤에 실행되는 작업은 엔진을 새로 만들지 않습니다. */
@@ -150,23 +155,27 @@ public class LucidNativePlugin extends Plugin {
     }
 
     /**
-     * { text } 를 읽고, 끝나면 { completed, reason? } 로 응답합니다.
+     * { text, token? } 를 읽고, 끝나면 { completed, reason? } 로 응답합니다.
      * 끝까지 읽었을 때만 completed=true. 그렇지 않은 모든 경우에도 completed=false 와 까닭(reason)으로 반드시 응답합니다.
+     * token 을 주면, 엔진이 이 발화를 읽기 시작할 때(UtteranceProgressListener.onStart) "ttsStart" 이벤트 { token } 을 보냅니다.
+     * 웹 쪽은 이것으로 "엔진이 말을 시작조차 못 한 것"과 "끝났다는 소식만 늦은 것"을 가립니다.
      * reason: superseded | stopped | background | destroyed (우리 쪽에서 끊음)
      *         no-engine | no-korean | engine | timeout | invalid | interrupted | error | error:<코드> (읽지 못함)
      */
     @PluginMethod
     public void ttsSpeak(final PluginCall call) {
         final String text;
+        final String token;
         try {
             text = call.getString("text");
+            token = call.getString("token");
         } catch (RuntimeException e) {
             finish(call, speakResult(false, "invalid"));
             return;
         }
         boolean posted;
         try {
-            posted = post(() -> speak(call, text), true);
+            posted = post(() -> speak(call, text, token), true);
         } catch (RuntimeException e) {
             posted = false;
         }
@@ -334,7 +343,7 @@ public class LucidNativePlugin extends Plugin {
         });
     }
 
-    private void speak(final PluginCall call, final String text) {
+    private void speak(final PluginCall call, final String text, final String token) {
         // 새 요청이 오면 기다리던 이전 요청은 "밀려남"으로 끝냅니다. (소리는 아래 QUEUE_FLUSH 가 끊습니다)
         resolveSpeak(false, "superseded");
         // 이 요청을 먼저 맡아 둡니다. 여기서부터는 어떤 경로로든(뜻밖의 예외로 guard 가 엔진을 버리는 경우까지)
@@ -342,6 +351,7 @@ public class LucidNativePlugin extends Plugin {
         final String id = "lucid-" + (++seq);
         speakCall = call;
         speakId = id;
+        speakToken = token;
         if (closed) {
             resolveSpeak(false, "destroyed");
             return;
@@ -385,6 +395,8 @@ public class LucidNativePlugin extends Plugin {
             if (queued != TextToSpeech.SUCCESS) {
                 // 엔진과의 연결이 끊긴 경우(엔진 업데이트·강제 종료 등). 버리고 다음 요청 때 새로 연결합니다.
                 engineFailed(generation); // 기다리던 이 요청도 { completed:false, reason:"engine" } 으로 끝납니다.
+                // 연결이 끊긴 것이므로 다음 요청은 기다리지 않고 바로 새로 연결합니다. (5초 쉬는 것은 연결 자체가 안 될 때만)
+                failedAt = 0;
             }
         });
     }
@@ -413,14 +425,22 @@ public class LucidNativePlugin extends Plugin {
     private void startEngine() {
         state = ST_INIT;
         final int gen = ++generation;
+        // 리스너가 자기 인스턴스를 알 수 있게 담아 둡니다. 시간 초과·정리로 버린 뒤에 늦게 연결되면 그 인스턴스를 닫아야 하니까요.
+        // (안드로이드 12+ 에서는 연결 중에 부른 shutdown() 이 연결을 끊지 못하고, 연결이 끝나면 onInit(SUCCESS) 가 그대로 옵니다)
+        final AtomicReference<TextToSpeech> self = new AtomicReference<>();
         TextToSpeech created;
         try {
             // 실패하면 생성자가 끝나기도 전에 onInit(ERROR) 가 불릴 수 있습니다(문서에 명시).
             // 항상 post 로 넘기므로, 아래에서 tts 필드에 넣은 뒤에 처리됩니다.
-            created = new TextToSpeech(getContext().getApplicationContext(), (status) -> post(() -> onInit(gen, status), false));
+            created = new TextToSpeech(getContext().getApplicationContext(), (status) -> {
+                if (!post(() -> onInit(gen, status, self.get()), false) && status == TextToSpeech.SUCCESS) {
+                    shutdownQuietly(self.get()); // 플러그인이 이미 정리됐습니다.
+                }
+            });
         } catch (RuntimeException e) {
             created = null;
         }
+        self.set(created);
         tts = created;
         if (created == null) {
             engineFailed(gen);
@@ -436,8 +456,11 @@ public class LucidNativePlugin extends Plugin {
         );
     }
 
-    private void onInit(int gen, int status) {
+    private void onInit(int gen, int status, TextToSpeech instance) {
         if (gen != generation || state != ST_INIT) {
+            if (status == TextToSpeech.SUCCESS && instance != null && instance != tts) {
+                shutdownQuietly(instance); // 시간 초과·정리로 버린 뒤에 늦게 연결된 인스턴스. 이번에는 정말 연결을 끊습니다.
+            }
             return;
         }
         if (status != TextToSpeech.SUCCESS || tts == null) {
@@ -536,6 +559,17 @@ public class LucidNativePlugin extends Plugin {
         }
     }
 
+    private static void shutdownQuietly(TextToSpeech instance) {
+        if (instance == null) {
+            return;
+        }
+        try {
+            instance.shutdown();
+        } catch (RuntimeException ignored) {
+            // 무시
+        }
+    }
+
     private boolean isBusy() {
         return speakCall != null || !waiters.isEmpty() || state == ST_INIT;
     }
@@ -593,6 +627,7 @@ public class LucidNativePlugin extends Plugin {
         }
         speakCall = null;
         speakId = null;
+        speakToken = null;
         if (speakTimeout != null) {
             ttsHandler.removeCallbacks(speakTimeout);
             speakTimeout = null;
@@ -622,6 +657,19 @@ public class LucidNativePlugin extends Plugin {
         return out;
     }
 
+    /** 웹 쪽에 "이 token 의 발화를 읽기 시작했어요"를 알립니다. 응답(finish)과 같은 메인 스레드 순서로 보냅니다. */
+    private void notifyStart(final String token) {
+        final JSObject data = new JSObject();
+        data.put("token", token);
+        main.post(() -> {
+            try {
+                notifyListeners("ttsStart", data);
+            } catch (RuntimeException ignored) {
+                // WebView 가 이미 정리된 경우 등
+            }
+        });
+    }
+
     /** 엔진 연결 대기 + 읽는 시간의 넉넉한 상한. 콜백이 끝내 오지 않는 엔진에서도 요청이 매달리지 않게 합니다. */
     private static long speakTimeoutMs(String text) {
         long estimate = INIT_TIMEOUT_MS + 4_000 + text.length() * 450L;
@@ -636,8 +684,15 @@ public class LucidNativePlugin extends Plugin {
             this.gen = gen;
         }
 
+        // 바인더 스레드에서 불립니다. tts 스레드로 넘겨서, 지금 기다리는 발화이고 웹 쪽이 token 을 줬을 때만 알립니다.
         @Override
-        public void onStart(String utteranceId) {}
+        public void onStart(final String utteranceId) {
+            post(() -> {
+                if (gen == generation && utteranceId != null && utteranceId.equals(speakId) && speakToken != null) {
+                    notifyStart(speakToken);
+                }
+            }, false);
+        }
 
         @Override
         public void onDone(String utteranceId) {

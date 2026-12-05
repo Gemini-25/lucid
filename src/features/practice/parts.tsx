@@ -1,7 +1,7 @@
 /** 훈련 화면들이 함께 쓰는 작은 화면 조각 */
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { IconCheck, IconSound } from '../../components/icons'
+import { IconCheck, IconVoice } from '../../components/icons'
 import { Button } from '../../components/ui'
 import { actions } from '../../lib/store'
 import { useArmed, type PracticeFrom } from './shared'
@@ -9,7 +9,8 @@ import type { VoiceGuide } from './useVoiceGuide'
 
 /**
  * 헤더 오른쪽의 음성 안내 켜기/끄기. 설정 화면의 스위치와 같은 값을 바꿉니다.
- * 한국어 음성이 있는 기기에서만 보여요.
+ * 한국어 음성이 있는 기기에서만 보여요. 소리 신호의 스피커 아이콘과 헷갈리지 않게 말하는 사람 아이콘을 쓰고,
+ * 꺼져 있을 때는 빗금 없이 흐리게만 보여요. (빗금 친 스피커는 "신호 소리 꺼짐"으로 읽히니까요)
  */
 export function VoiceToggle({ voice }: { voice: VoiceGuide }) {
   if (!voice.usable) return null
@@ -23,7 +24,7 @@ export function VoiceToggle({ voice }: { voice: VoiceGuide }) {
       data-testid="voice-toggle"
       onClick={() => actions.updateSettings({ voiceGuide: !on })}
     >
-      <IconSound />
+      <IconVoice />
     </button>
   )
 }

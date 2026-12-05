@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  FAKE_LATE_REPORT_MS,
+  FAKE_LATE_START_MS,
   estimateSpeechMs,
   openTtsSettings,
   peekTtsStatus,
@@ -147,6 +149,77 @@ describe('브라우저의 가짜 엔진', () => {
     expect(records()[0].end).toBe('cancelled')
   })
 
+  it('korean: 읽기 시작하면 onStart 를 한 번 불러요. hang·fail 은 시작하지 않아요', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(MODE_KEY, 'korean')
+    const onStart = vi.fn()
+    const result = watch(speak(LINE, { onStart }))
+    expect(onStart).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(estimateSpeechMs(LINE))
+    expect(result.outcome).toBe('done')
+    expect(onStart).toHaveBeenCalledTimes(1)
+
+    for (const mode of ['hang', 'fail', 'no-korean']) {
+      localStorage.setItem(MODE_KEY, mode)
+      const never = vi.fn()
+      void speak(LINE, { onStart: never })
+      await vi.advanceTimersByTimeAsync(600_000)
+      stopSpeaking()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(never).not.toHaveBeenCalled()
+    }
+  })
+
+  it('late: 조금 늦게 읽기 시작하고, 다 읽은 뒤에도 끝났다는 소식은 한참 늦게 와요', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(MODE_KEY, 'late')
+    expect(await ttsStatus()).toEqual({ available: true, korean: true })
+    const startedAt = Date.now()
+    const onStart = vi.fn()
+    const result = watch(speak('시각', { onStart }))
+    expect(records()).toEqual([{ text: '시각', at: startedAt, end: 'speaking' }])
+    await vi.advanceTimersByTimeAsync(FAKE_LATE_START_MS - 1)
+    expect(onStart).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(onStart).toHaveBeenCalledTimes(1)
+    const doneAt = FAKE_LATE_START_MS + estimateSpeechMs('시각') + FAKE_LATE_REPORT_MS
+    // SSILD 의 빠른 주기(3초)보다 늦게 끝났다고 알려 오는 엔진이에요.
+    expect(doneAt).toBeGreaterThan(3_000)
+    await vi.advanceTimersByTimeAsync(doneAt - FAKE_LATE_START_MS - 1)
+    expect(result.outcome).toBeNull()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(result.outcome).toBe('done')
+    expect(records()[0].end).toBe('done')
+    expect(onStart).toHaveBeenCalledTimes(1)
+  })
+
+  it('late: 읽기 시작하기 전에 끊으면 onStart 를 부르지 않아요', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(MODE_KEY, 'late')
+    const onStart = vi.fn()
+    const result = watch(speak(LINE, { onStart }))
+    await vi.advanceTimersByTimeAsync(FAKE_LATE_START_MS - 1)
+    stopSpeaking()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(result.outcome).toBe('cancelled')
+    expect(onStart).not.toHaveBeenCalled()
+    expect(records()[0].end).toBe('cancelled')
+  })
+
+  it('onStart 가 예외를 던져도 읽기는 그대로 끝나요', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(MODE_KEY, 'korean')
+    const result = watch(
+      speak('시각', {
+        onStart: () => {
+          throw new Error('boom')
+        },
+      }),
+    )
+    await vi.advanceTimersByTimeAsync(estimateSpeechMs('시각'))
+    expect(result.outcome).toBe('done')
+  })
+
   it('빈 문장은 읽지 않아요', async () => {
     localStorage.setItem(MODE_KEY, 'korean')
     expect(await speak('')).toBe('failed')
@@ -163,20 +236,45 @@ describe('브라우저의 가짜 엔진', () => {
 })
 
 describe('안드로이드 (네이티브 플러그인)', () => {
+  type StartListener = (event: { token?: unknown } | undefined) => void
+
   interface NativeMock {
     ttsStatus: ReturnType<typeof vi.fn>
     ttsSpeak: ReturnType<typeof vi.fn>
     ttsStop: ReturnType<typeof vi.fn>
     ttsOpenSettings: ReturnType<typeof vi.fn>
+    addListener: ReturnType<typeof vi.fn>
+    /** 플러그인이 notifyListeners('ttsStart', data) 를 보낸 것처럼 */
+    emitStart: (data: { token?: unknown } | undefined) => void
   }
 
   function nativeMock(): NativeMock {
+    const listeners: StartListener[] = []
     return {
       ttsStatus: vi.fn(async () => ({ available: true, korean: true })),
       ttsSpeak: vi.fn(async () => ({ completed: true })),
       ttsStop: vi.fn(async () => {}),
       ttsOpenSettings: vi.fn(async () => ({ opened: true })),
+      addListener: vi.fn(async (event: string, cb: StartListener) => {
+        if (event === 'ttsStart') listeners.push(cb)
+        return { remove: vi.fn(async () => {}) }
+      }),
+      emitStart: (data) => {
+        for (const cb of listeners) cb(data)
+      },
     }
+  }
+
+  /** ttsSpeak 를 직접 끝낼 수 있게 매달아 둡니다. */
+  function holdSpeak(native: NativeMock): Array<{ token?: string; answer: (r: unknown) => void }> {
+    const calls: Array<{ token?: string; answer: (r: unknown) => void }> = []
+    native.ttsSpeak.mockImplementation(
+      (options: { text: string; token?: string }) =>
+        new Promise((resolve) => {
+          calls.push({ token: options.token, answer: resolve })
+        }),
+    )
+    return calls
   }
 
   /** isNative=true 인 것처럼 꾸민 tts 모듈을 새로 불러옵니다. */
@@ -196,6 +294,63 @@ describe('안드로이드 (네이티브 플러그인)', () => {
     const tts = await loadNative(native)
     expect(await tts.speak(LINE)).toBe('done')
     expect(native.ttsSpeak).toHaveBeenCalledWith({ text: LINE })
+  })
+
+  it('onStart 를 주면 토큰을 함께 넘기고, 그 토큰으로 읽기 시작했다는 소식(ttsStart)이 오면 한 번 불러요', async () => {
+    const native = nativeMock()
+    const calls = holdSpeak(native)
+    const tts = await loadNative(native)
+    const first = vi.fn()
+    const second = vi.fn()
+    const a = tts.speak('시각', { onStart: first })
+    await Promise.resolve()
+    expect(native.addListener).toHaveBeenCalledWith('ttsStart', expect.any(Function))
+    expect(native.ttsSpeak).toHaveBeenLastCalledWith({ text: '시각', token: expect.any(String) })
+    const tokenA = calls[0].token
+    const b = tts.speak('청각', { onStart: second })
+    await Promise.resolve()
+    const tokenB = calls[1].token
+    expect(tokenB).not.toBe(tokenA)
+    // 리스너는 한 번만 붙여요.
+    expect(native.addListener).toHaveBeenCalledTimes(1)
+
+    native.emitStart({ token: tokenB })
+    expect(second).toHaveBeenCalledTimes(1)
+    expect(first).not.toHaveBeenCalled()
+    native.emitStart({ token: tokenB }) // 같은 소식이 또 와도 한 번만
+    native.emitStart({ token: 'other' })
+    native.emitStart({ token: 7 })
+    native.emitStart(undefined)
+    expect(second).toHaveBeenCalledTimes(1)
+    expect(first).not.toHaveBeenCalled()
+
+    calls[0].answer({ completed: false, reason: 'superseded' })
+    expect(await a).toBe('cancelled')
+    // 끝난 요청의 토큰으로 늦게 온 소식은 무시해요.
+    native.emitStart({ token: tokenA })
+    expect(first).not.toHaveBeenCalled()
+    calls[1].answer({ completed: true })
+    expect(await b).toBe('done')
+  })
+
+  it('onStart 를 주지 않으면 토큰도 리스너도 쓰지 않아요', async () => {
+    const native = nativeMock()
+    const tts = await loadNative(native)
+    expect(await tts.speak(LINE)).toBe('done')
+    expect(native.ttsSpeak).toHaveBeenCalledWith({ text: LINE })
+    expect(native.addListener).not.toHaveBeenCalled()
+  })
+
+  it('리스너를 붙이지 못해도(예전 APK) 읽기는 지금까지처럼 해요', async () => {
+    const native = nativeMock()
+    native.addListener.mockRejectedValue(new Error('not implemented'))
+    const tts = await loadNative(native)
+    expect(await tts.speak(LINE, { onStart: () => {} })).toBe('done')
+    native.addListener.mockImplementation(() => {
+      throw new Error('bridge')
+    })
+    const again = await loadNative(native)
+    expect(await again.speak(LINE, { onStart: () => {} })).toBe('done')
   })
 
   it.each(['superseded', 'stopped', 'background', 'destroyed'])(

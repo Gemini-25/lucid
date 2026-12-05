@@ -261,29 +261,12 @@
   white-space: nowrap;
 }
 
-/* 헤더의 음성 안내 켜기/끄기: 꺼져 있으면 흐리게 하고 스피커에 빗금을 긋습니다 */
+/* 헤더의 음성 안내 켜기/끄기: 꺼져 있으면 흐리게만 보여요 (빗금은 긋지 않아요: 빗금 친 아이콘은 "소리 꺼짐"으로 읽혀서) */
 .icon-btn.practice-voice {
-  position: relative;
   color: var(--text-3);
-}
-
-.icon-btn.practice-voice::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 26px;
-  height: 2px;
-  border-radius: 1px;
-  background: currentColor;
-  transform: translate(-50%, -50%) rotate(-45deg);
 }
 
 .icon-btn.practice-voice.practice-voice-on {
   color: var(--primary);
   background: var(--primary-soft);
-}
-
-.icon-btn.practice-voice.practice-voice-on::after {
-  content: none;
 }
