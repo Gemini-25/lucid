@@ -148,8 +148,8 @@ describe('StatsScreen', () => {
     expect(within(screen.getByTestId('stat-vividness')).getByText('3.5')).toBeInTheDocument()
 
     const chart = screen.getByRole('img')
-    expect(chart.getAttribute('aria-label')).toContain('최근 8주 동안 꿈 4개를 기록했고, 그중 자각몽은 1개예요.')
-    expect(chart.getAttribute('aria-label')).toContain('(자각몽 1개)')
+    expect(chart.getAttribute('aria-label')).toContain('최근 8주 동안 꿈 4편을 기록했고, 그중 자각몽은 1회예요.')
+    expect(chart.getAttribute('aria-label')).toContain('(자각몽 1회)')
     const legend = screen.getByTestId('stats-weekly-chart')
     expect(legend).toHaveTextContent('전체')
     expect(legend).toHaveTextContent('자각몽')

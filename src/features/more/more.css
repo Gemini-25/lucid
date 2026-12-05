@@ -235,3 +235,187 @@
    */
   padding: 6px 0;
 }
+
+/* ------------------------------ 최근 26주 기록 (히트맵) ------------------------------ */
+
+.more-heat {
+  /* 한 가지 색(보라)의 3단계: 어두운 카드 위에서 단계 사이의 명도 차와 카드와의 대비를 계산해 고른 값 */
+  --more-heat-1: #6f63d9;
+  --more-heat-2: var(--primary);
+  --more-heat-3: #d3ccff;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.more-heat-visual {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+/* 왼쪽에 요일, 오른쪽 위에 달 이름, 그 아래에 칸 */
+.more-heat-plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 6px;
+}
+
+.more-heat-months,
+.more-heat-grid {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--more-heat-cols, 26), minmax(0, 1fr));
+  gap: 2px;
+}
+
+.more-heat-month {
+  /* 칸보다 긴 달 이름은 오른쪽 빈 칸으로 넘칩니다 (이름 사이는 서너 칸씩 떨어져 있어요) */
+  display: flex;
+  min-width: 0;
+  min-height: 0.82rem;
+  font-size: 0.68rem;
+  line-height: 1.2;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.more-heat-days {
+  grid-column: 1;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  font-size: 0.68rem;
+  color: var(--text-2);
+}
+
+/* 요일 글자는 줄 높이를 0 으로 두어, 줄의 높이를 글자가 아니라 히트맵의 칸(정사각형)이 정하게 합니다 */
+.more-heat-days span {
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  line-height: 0;
+}
+
+.more-heat-grid {
+  grid-row: 2;
+  align-self: start;
+  grid-template-rows: repeat(7, auto);
+  grid-auto-flow: column;
+}
+
+.more-heat-cell {
+  display: block;
+  border-radius: 2px;
+  background: var(--surface-2);
+}
+
+/* 너비만큼의 높이 (정사각형). aspect-ratio 는 오래된 WebView 에 없어요 */
+.more-heat-cell::before {
+  content: '';
+  display: block;
+  padding-top: 100%;
+}
+
+.more-heat-cell[data-level='1'] {
+  background: var(--more-heat-1);
+}
+
+.more-heat-cell[data-level='2'] {
+  background: var(--more-heat-2);
+}
+
+.more-heat-cell[data-level='3'] {
+  background: var(--more-heat-3);
+}
+
+/* 자각몽을 꾼 날은 색(금색)과 모양(동그라미)을 함께 바꿉니다. 금색은 가장 밝은 보라와 명도가 비슷해요 */
+.more-heat-cell[data-lucid] {
+  background: var(--gold);
+  border-radius: 50%;
+}
+
+/* 이번 주의 아직 오지 않은 날 */
+.more-heat-cell[data-future] {
+  visibility: hidden;
+}
+
+.more-heat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  font-size: 0.76rem;
+  color: var(--text-2);
+}
+
+.more-heat-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.more-heat-legend .more-heat-cell {
+  flex: none;
+  width: 12px;
+}
+
+/* ------------------------------ 자주 나오는 낱말 ------------------------------ */
+
+.more-cloud {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+}
+
+.more-cloud li {
+  max-width: 100%;
+}
+
+/* 누르는 영역은 글자 크기와 상관없이 44px 이상. 크기와 굵기로만 차이를 둡니다 */
+.more-cloud-word {
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--sp-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.more-cloud-word:active {
+  background: var(--surface-2);
+}
+
+.more-cloud-word[data-step='1'] {
+  font-size: 0.86rem;
+}
+
+.more-cloud-word[data-step='2'] {
+  font-size: 1rem;
+}
+
+.more-cloud-word[data-step='3'] {
+  font-size: 1.18rem;
+  color: var(--text);
+}
+
+.more-cloud-word[data-step='4'] {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.more-cloud-word[data-step='5'] {
+  font-size: 1.7rem;
+  font-weight: 800;
+  color: var(--text);
+}
