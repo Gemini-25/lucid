@@ -267,6 +267,10 @@ describe('꿈 신호 찾기 · 2주 프로그램 상태', () => {
     actions.ignoreSign(' 바다 ')
     actions.ignoreSign('')
     expect(getState().settings.ignoredSigns).toEqual(['바다'])
+    actions.ignoreSign('학교')
+    actions.unignoreSign('학교')
+    actions.unignoreSign('없는 낱말')
+    expect(getState().settings.ignoredSigns).toEqual(['바다'])
     for (let i = 0; i < IGNORED_SIGNS_MAX; i += 1) actions.ignoreSign(`낱말${i}`)
     const ignored = getState().settings.ignoredSigns
     expect(ignored).toHaveLength(IGNORED_SIGNS_MAX)

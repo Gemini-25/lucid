@@ -153,6 +153,13 @@ export const actions = {
     actions.updateSettings({ ignoredSigns: [...state.settings.ignoredSigns, label].slice(-IGNORED_SIGNS_MAX) })
   },
 
+  /** "관심 없음" 으로 넘긴 후보를 되돌립니다. */
+  unignoreSign(stem: string): void {
+    const label = stem.trim()
+    if (!state.settings.ignoredSigns.includes(label)) return
+    actions.updateSettings({ ignoredSigns: state.settings.ignoredSigns.filter((s) => s !== label) })
+  },
+
   /** '꿈 신호 찾기' 화면에서 본 후보를 기억합니다. (홈의 "새로 찾았어요" 안내를 다시 띄우지 않기 위함) */
   markSignCandidatesSeen(stems: readonly string[]): void {
     const seen = state.settings.seenSignCandidates
