@@ -177,6 +177,28 @@ describe('StatsScreen', () => {
     expect(screen.getByTestId('stats-lucid-dates')).toHaveTextContent('첫 자각몽')
   })
 
+  it("'오늘 현실 확인' 은 홈과 같이 새벽 4시에 하루가 바뀌어요", () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 4, 23, 30, 0))
+      actions.logPractice('reality-check', 20)
+      // 자정을 넘긴 새벽 1시에도 전날 밤의 현실 확인이 '오늘' 몫이에요
+      vi.setSystemTime(new Date(2026, 11, 5, 1, 0, 0))
+      actions.logPractice('reality-check', 20)
+      renderAt('/more/stats')
+      expect(screen.getByTestId('stats-rc-today')).toHaveTextContent('2회')
+
+      // 새벽 4시가 지나면 새 하루예요
+      vi.setSystemTime(new Date(2026, 11, 5, 4, 0, 0))
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+      expect(screen.getByTestId('stats-rc-today')).toHaveTextContent('0회')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('화면을 켜 둔 채 날짜가 바뀌면 오늘 기준으로 다시 계산해요', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {

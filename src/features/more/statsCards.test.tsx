@@ -293,6 +293,30 @@ describe('통계: 자주 나오는 낱말', () => {
     ])
   })
 
+  it('글이 있는 꿈이 300편을 넘으면, 최근 300편만 센다고 밝혀요', () => {
+    for (let i = 0; i < 300; i++) addDream({ content: i % 2 === 0 ? '기차를 탔다.' : '기차가 떠났다.' })
+    renderStats()
+    // 딱 300편이면 모두 센 것이니 평소 문구 그대로예요
+    expect(screen.getByTestId('stats-words-caption')).toHaveTextContent(/^두 편 이상의 꿈에 나온 낱말이에요\./)
+    expect(wordButtons().map((el) => el.getAttribute('aria-label'))).toEqual(['기차, 꿈 300편에 나옴'])
+
+    act(() => {
+      addDream({ content: '기차가 떠났다.' })
+    })
+    expect(screen.getByTestId('stats-words-caption')).toHaveTextContent(
+      '최근 꿈 300편 가운데 두 편 이상에 나온 낱말이에요. 글자가 클수록 더 많은 꿈에 나왔어요. 누르면 그 낱말로 꿈 일기를 찾아요.',
+    )
+    expect(wordButtons().map((el) => el.getAttribute('aria-label'))).toEqual(['기차, 최근 300편 중 꿈 300편에 나옴'])
+  })
+
+  it('최근 300편에 되풀이되는 낱말이 없으면, 기록을 더 하라는 말 대신 최근 300편 기준이라고 말해요', () => {
+    // 한 글자 낱말(글)은 고르지 않으니, 되풀이되는 낱말이 하나도 없어요
+    for (let i = 0; i < 301; i++) addDream({ content: '글을 썼다.' })
+    renderStats()
+    expect(screen.getByTestId('stats-words-empty')).toHaveTextContent('최근 꿈 300편 가운데 두 편 이상에 나온 낱말이 없어요.')
+    expect(screen.getByTestId('stats-words-empty')).not.toHaveTextContent('꿈을 더 기록하면')
+  })
+
   it('되풀이되는 낱말이 없으면 안내만 보여 주고, 기록이 늘면 낱말이 나타나요', () => {
     addDream({ content: '기차를 탔다.' })
     renderStats()

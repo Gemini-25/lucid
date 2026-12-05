@@ -391,6 +391,22 @@ describe('프로그램 중 현실 확인 목표 변경', () => {
     }
   })
 
+  it('목표 기록이 없는 프로그램(가져온 백업 등)은 지금까지의 목표를 시작일부터의 기록으로 먼저 남긴다', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 3, 15, 0))
+      actions.updateSettings({ rcPerDay: 7 })
+      actions.updateSettings({ program: { startDate: '2026-12-01', manualDone: [], rcTargets: [] } })
+      actions.updateSettings({ rcPerDay: 3 })
+      expect(getState().settings.program?.rcTargets).toEqual([
+        { from: '2026-12-01', target: 7 },
+        { from: '2026-12-03', target: 3 },
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('프로그램이 없으면 아무것도 기록하지 않는다', () => {
     actions.updateSettings({ rcPerDay: 5 })
     expect(getState().settings.program).toBeNull()

@@ -62,6 +62,8 @@ export const SIGN_FINDER_MAX_CANDIDATES = 12
 
 /** 최근 몇 편까지 살펴볼지 */
 const MAX_DREAMS = 300
+/** 꿈 신호 후보와 되풀이되는 낱말을 셀 때 살펴보는 최근 꿈의 수 (글이 있는 꿈만) */
+export const RECURRING_WORDS_WINDOW = MAX_DREAMS
 /** 한 편에서 살펴볼 글자 수 (아주 긴 글이 화면을 멈추지 않게) */
 const MAX_CHARS = 6000
 const MAX_EXAMPLES = 3
@@ -617,6 +619,15 @@ function dreamText(dream: DreamEntry): string {
   let text = title ? `${title}\n${content}` : content
   if (text.length > MAX_CHARS) text = text.slice(0, MAX_CHARS)
   return JAMO_RE.test(text) ? text.normalize('NFC') : text
+}
+
+/** 낱말을 셀 때 살펴볼 수 있는 꿈(제목이나 내용에 글이 있는 꿈)의 수. recentWithText 와 같은 규칙이에요. */
+export function countDreamsWithText(dreams: readonly DreamEntry[]): number {
+  let n = 0
+  for (const dream of dreams) {
+    if (dream !== null && typeof dream === 'object' && dreamText(dream).trim() !== '') n++
+  }
+  return n
 }
 
 /** 글이 있는 꿈을 최신순으로 MAX_DREAMS 편까지 고릅니다. (저장 순서를 믿지 않아요) */

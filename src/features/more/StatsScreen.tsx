@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Card, Chip, EmptyState, ProgressBar, Screen, Stat, useNow } from '../../components/ui'
-import { formatDate, fromDateKey, toDateKey } from '../../lib/dates'
-import { findRecurringWords } from '../../lib/signFinder'
-import { computeStats } from '../../lib/stats'
+import { activityDayKey, formatDate, fromDateKey, toDateKey } from '../../lib/dates'
+import { countDreamsWithText, findRecurringWords, RECURRING_WORDS_WINDOW } from '../../lib/signFinder'
+import { computeStats, realityChecksOn } from '../../lib/stats'
 import { useStore } from '../../lib/store'
 import { PRACTICE_LABEL, TECHNIQUE_LABEL, type PracticeType } from '../../lib/types'
 import { RecordHeatmap } from './RecordHeatmap'
@@ -21,10 +21,16 @@ export function StatsScreen() {
   const data = useStore()
   const navigate = useNavigate()
   // 화면을 켜 둔 채 날짜가 바뀌어도(앱을 밤새 띄워 둔 경우) 오늘 기준으로 다시 계산합니다.
-  const today = toDateKey(useNow(60_000))
+  const now = useNow(60_000)
+  const today = toDateKey(now)
   const stats = useMemo(() => computeStats(data, fromDateKey(today)), [data, today])
+  // '오늘 현실 확인' 은 홈·훈련 탭·2주 프로그램과 같은 하루(새벽 4시에 바뀜)로 셉니다
+  const activityDay = activityDayKey(now)
+  const rcToday = useMemo(() => realityChecksOn(data.practice, activityDay), [data.practice, activityDay])
   // 두 편 이상의 꿈에 나온 낱말 (같은 일기로 다시 부르면 지난 계산을 그대로 돌려받아요)
   const words = useMemo(() => findRecurringWords(data.dreams, { minCount: 2, limit: 30 }), [data.dreams])
+  // 글이 있는 꿈이 살펴보는 수보다 많으면 최근 꿈만 센 것이라, 낱말 구름이 그렇게 밝혀요
+  const windowed = useMemo(() => countDreamsWithText(data.dreams) > RECURRING_WORDS_WINDOW, [data.dreams])
 
   if (data.dreams.length === 0 && data.practice.length === 0) {
     return (
@@ -130,7 +136,7 @@ export function StatsScreen() {
 
       <Card testId="stats-words">
         <h2 className="h3">자주 나오는 낱말</h2>
-        <WordCloud words={words} />
+        <WordCloud words={words} windowed={windowed} />
       </Card>
 
       <Card testId="stats-techniques">
@@ -171,7 +177,7 @@ export function StatsScreen() {
         <hr className="divider" />
         <div className="row-between" data-testid="stats-rc-today">
           <span className="muted">오늘 현실 확인</span>
-          <span className="more-nowrap">{stats.rcToday}회</span>
+          <span className="more-nowrap">{rcToday}회</span>
         </div>
         <div className="row-between" data-testid="stats-rc-avg">
           <span className="muted">7일 평균 현실 확인</span>

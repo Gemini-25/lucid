@@ -138,7 +138,9 @@ export const actions = {
     if (program && !('program' in patch) && settings.rcPerDay !== state.settings.rcPerDay) {
       const today = programToday(Date.now())
       const from = today > program.startDate ? today : program.startDate
-      const rcTargets = [...program.rcTargets.filter((t) => t.from !== from), { from, target: settings.rcPerDay }]
+      // 목표 기록이 없는 프로그램(가져온 백업 등)은 지금까지의 목표를 시작 날짜부터의 기록으로 먼저 남겨요
+      const history = program.rcTargets.length > 0 ? program.rcTargets : [{ from: program.startDate, target: state.settings.rcPerDay }]
+      const rcTargets = [...history.filter((t) => t.from !== from), { from, target: settings.rcPerDay }]
       settings = sanitizeSettings({ ...settings, program: { ...program, rcTargets } })
     }
     commit({ ...state, settings }, ['settings'])

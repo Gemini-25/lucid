@@ -1147,7 +1147,8 @@ describe('findSignCandidates: 내 꿈 신호와 낱말 단위로 견줘요', () 
 
   it('같은 낱말이면 조사가 붙어 있거나 여러 낱말 중 하나여도 가려요', () => {
     const father = oneLiners(['아버지가 운전을 하고 있었다.', '아버지를 따라 시장에 갔다.', '아버지와 낚시를 했다.'])
-    for (const sign of ['아버지', '아버지와 낚시', '운전하는 아버지가', '우리 아버지들', '아버지']) {
+    // 마지막은 자모로 풀어 쓴(NFD) '아버지' 예요 (붙여 넣은 글에서 생길 수 있어요)
+    for (const sign of ['아버지', '아버지와 낚시', '운전하는 아버지가', '우리 아버지들', '아버지'.normalize('NFD')]) {
       const result = findSignCandidates(father, { mySigns: [sign], ignored: [], max: 1000 })
       expect(result.candidates, sign).toEqual([])
       expect(result.covered, sign).toBe(1)

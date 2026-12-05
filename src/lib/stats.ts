@@ -46,8 +46,8 @@ export interface Stats {
   firstLucidDate: string | null
   lastLucidDate: string | null
   /**
-   * 오늘(달력 날짜) 한 현실 확인 횟수. 통계 화면에서 씁니다.
-   * 홈·훈련 탭의 '오늘' 횟수는 새벽 4시에 바뀌는 하루로 세므로 realityChecksOn(practice, activityDayKey(now)) 를 쓰세요.
+   * 오늘(달력 날짜) 한 현실 확인 횟수.
+   * 화면에 보여 주는 '오늘' 횟수(홈·훈련 탭·통계)는 새벽 4시에 바뀌는 하루로 세므로 realityChecksOn(practice, activityDayKey(now)) 를 쓰세요.
    */
   rcToday: number
   /** 최근 7일(오늘 포함) 하루 평균 현실 확인 횟수 */

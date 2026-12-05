@@ -342,7 +342,8 @@ test('통계: 자주 나오는 낱말을 누르면 그 낱말로 검색한 꿈 �
   await expect(words).toHaveText(['기차', '바다', '학교'])
   await expect(words.nth(0)).toHaveAttribute('aria-label', '기차, 꿈 2편에 나옴')
   await expect(words.nth(1)).toHaveAttribute('aria-label', '바다, 꿈 3편에 나옴')
-  await expect(words.nth(1)).toHaveAttribute('data-step', '5')
+  // 3편은 2편보다 한 단계만 커요 (가장 많은 편수가 가장 적은 편수의 4배가 안 되니까요)
+  await expect(words.nth(1)).toHaveAttribute('data-step', '2')
   await expect(words.nth(0)).toHaveAttribute('data-step', '1')
   await expect(page.getByTestId('stats-words')).toContainText('낱말은 글에서 자동으로 골라낸 것이라')
 
