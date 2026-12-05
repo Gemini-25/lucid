@@ -17,6 +17,7 @@ import {
   sanitizePlan,
   sanitizeSettings,
 } from './sanitize'
+import { programToday } from './program'
 import { MINUTE, buildSleepSchedule } from './schedule'
 import { IGNORED_SIGNS_MAX, MY_SIGNS_MAX, SEEN_SIGN_CANDIDATES_MAX, SIGN_MAX_LEN } from './types'
 import { clearViewMemory } from './viewMemory'
@@ -131,7 +132,15 @@ function sortDreams(dreams: DreamEntry[]): DreamEntry[] {
 
 export const actions = {
   updateSettings(patch: Partial<Settings>): void {
-    const settings = sanitizeSettings({ ...state.settings, ...patch })
+    let settings = sanitizeSettings({ ...state.settings, ...patch })
+    // 프로그램 중에 현실 확인 하루 목표를 바꾸면, 오늘부터 새 목표를 쓰도록 기록해 둡니다. (지난 날은 그대로)
+    const program = settings.program
+    if (program && !('program' in patch) && settings.rcPerDay !== state.settings.rcPerDay) {
+      const today = programToday(Date.now())
+      const from = today > program.startDate ? today : program.startDate
+      const rcTargets = [...program.rcTargets.filter((t) => t.from !== from), { from, target: settings.rcPerDay }]
+      settings = sanitizeSettings({ ...settings, program: { ...program, rcTargets } })
+    }
     commit({ ...state, settings }, ['settings'])
   },
 
@@ -163,15 +172,19 @@ export const actions = {
   /** '꿈 신호 찾기' 화면에서 본 후보를 기억합니다. (홈의 "새로 찾았어요" 안내를 다시 띄우지 않기 위함) */
   markSignCandidatesSeen(stems: readonly string[]): void {
     const seen = state.settings.seenSignCandidates
-    const fresh = stems.map((s) => s.trim().slice(0, SIGN_MAX_LEN)).filter((s) => s && !seen.includes(s))
-    if (fresh.length === 0) return
-    const unique = fresh.filter((s, i) => fresh.indexOf(s) === i)
-    actions.updateSettings({ seenSignCandidates: [...seen, ...unique].slice(-SEEN_SIGN_CANDIDATES_MAX) })
+    const cleaned = stems.map((s) => s.trim().slice(0, SIGN_MAX_LEN)).filter((s) => s !== '')
+    const shown = cleaned.filter((s, i) => cleaned.indexOf(s) === i)
+    if (!shown.some((s) => !seen.includes(s))) return
+    // 지금 화면에 보인 낱말을 맨 뒤(가장 최근)로 옮겨, 목록이 넘칠 때 아직 살아 있는 낱말이 먼저 버려지지 않게 합니다.
+    const next = [...seen.filter((s) => !shown.includes(s)), ...shown].slice(-SEEN_SIGN_CANDIDATES_MAX)
+    actions.updateSettings({ seenSignCandidates: next })
   },
 
   /** 2주 훈련 프로그램 시작 (이미 진행 중이면 새로 시작). startDate 는 1일차의 'YYYY-MM-DD' */
   startProgram(startDate: string): void {
-    actions.updateSettings({ program: { startDate, manualDone: [] } })
+    actions.updateSettings({
+      program: { startDate, manualDone: [], rcTargets: [{ from: startDate, target: state.settings.rcPerDay }] },
+    })
   },
 
   /** 프로그램 그만두기 / 마친 뒤 닫기 */

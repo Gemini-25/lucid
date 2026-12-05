@@ -19,6 +19,7 @@ import {
   type Mood,
   type PracticeLog,
   type PracticeType,
+  type ProgramRcTarget,
   type ProgramState,
   type Settings,
   type SleepPlan,
@@ -119,7 +120,34 @@ export function sanitizePlan(raw: unknown): SleepPlan {
 /** 프로그램 상태. 시작 날짜가 올바르지 않으면 '진행 중인 프로그램 없음'(null) 으로 봅니다. */
 export function sanitizeProgram(raw: unknown): ProgramState | null {
   if (!isObj(raw) || !isDateKey(raw.startDate)) return null
-  return { startDate: raw.startDate, manualDone: cleanList(raw.manualDone, 60, 40) }
+  return {
+    startDate: raw.startDate,
+    manualDone: cleanList(raw.manualDone, 60, 40),
+    rcTargets: sanitizeRcTargets(raw.rcTargets),
+  }
+}
+
+/** 날짜순으로 정렬하고, 같은 날짜는 나중 것만 남깁니다. (예전 데이터에는 없으므로 빈 목록) */
+function sanitizeRcTargets(raw: unknown): ProgramRcTarget[] {
+  if (!Array.isArray(raw)) return []
+  const byDate = new Map<string, number>()
+  for (const item of raw) {
+    if (!isObj(item) || !isDateKey(item.from)) continue
+    const target = clampInt(item.target, LIMITS.rcPerDay.min, LIMITS.rcPerDay.max, NaN)
+    if (!Number.isFinite(target)) continue
+    byDate.delete(item.from)
+    byDate.set(item.from, target)
+  }
+  return [...byDate.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(-60)
+    .map(([from, target]) => ({ from, target }))
+}
+
+/** 오래된 것부터 버리는 목록: 넘치면 뒤쪽(최근)을 남깁니다. */
+function cleanRecentList(v: unknown, maxItems: number, maxLen: number): string[] {
+  if (!Array.isArray(v)) return []
+  return cleanList([...v].reverse(), maxItems, maxLen).reverse()
 }
 
 export function sanitizeSettings(raw: unknown): Settings {
@@ -147,8 +175,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     mySigns: cleanList(o.mySigns, MY_SIGNS_MAX, SIGN_MAX_LEN),
     program: sanitizeProgram(o.program),
     // 오래된 것부터 버리도록, 새로 넣을 때는 뒤에 붙이고 넘치면 앞을 자릅니다 (store 의 액션 참고).
-    ignoredSigns: cleanList(o.ignoredSigns, IGNORED_SIGNS_MAX, SIGN_MAX_LEN),
-    seenSignCandidates: cleanList(o.seenSignCandidates, SEEN_SIGN_CANDIDATES_MAX, SIGN_MAX_LEN),
+    ignoredSigns: cleanRecentList(o.ignoredSigns, IGNORED_SIGNS_MAX, SIGN_MAX_LEN),
+    seenSignCandidates: cleanRecentList(o.seenSignCandidates, SEEN_SIGN_CANDIDATES_MAX, SIGN_MAX_LEN),
   }
 }
 

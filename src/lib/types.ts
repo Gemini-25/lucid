@@ -135,6 +135,16 @@ export interface ProgramState {
   startDate: string
   /** 직접 체크하는 과제 중 완료한 것의 id */
   manualDone: string[]
+  /**
+   * 현실 확인 하루 목표(settings.rcPerDay)가 바뀐 기록. from 은 그 목표가 적용되기 시작한 프로그램 날짜예요.
+   * 지난 날은 그날 적용되던 목표로 판단해서, 설정을 바꿔도 이미 채운 날의 완료 표시가 바뀌지 않게 합니다.
+   */
+  rcTargets: ProgramRcTarget[]
+}
+
+export interface ProgramRcTarget {
+  from: string
+  target: number
 }
 
 /** 프로그램 길이(일) */
@@ -211,8 +221,8 @@ export const DEFAULT_SETTINGS: Settings = {
 /** 목록 길이 한도 */
 export const MY_SIGNS_MAX = 30
 export const SIGN_MAX_LEN = 30
-export const IGNORED_SIGNS_MAX = 200
-export const SEEN_SIGN_CANDIDATES_MAX = 300
+export const IGNORED_SIGNS_MAX = 1000
+export const SEEN_SIGN_CANDIDATES_MAX = 1000
 
 /** 계획 값 허용 범위 (UI 스테퍼와 sanitize 가 함께 사용) */
 export const LIMITS = {

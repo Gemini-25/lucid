@@ -93,7 +93,7 @@ describe('MoreScreen', () => {
     expect(screen.getByTestId('more-guide')).toHaveTextContent('기법 가이드')
     expect(screen.getByTestId('more-settings')).toHaveTextContent('설정')
     expect(screen.getByText('내 기록은 이 기기에만 저장돼요')).toBeInTheDocument()
-    expect(screen.getByText('루시드 1.0.0')).toBeInTheDocument()
+    expect(screen.getByText('루시드 1.1.0')).toBeInTheDocument()
     // 탭 화면에는 뒤로 가기 버튼이 없어요
     expect(screen.queryByRole('button', { name: '뒤로' })).not.toBeInTheDocument()
   })

@@ -234,11 +234,30 @@ describe('꿈 신호 찾기 · 2주 프로그램 상태', () => {
     expect(sanitizeSettings({ program: { startDate: '2026-12-01', manualDone: ['a', 'a', 3, ' b '] } }).program).toEqual({
       startDate: '2026-12-01',
       manualDone: ['a', 'b'],
+      rcTargets: [],
     })
+    // 목표 기록: 날짜순 정렬, 같은 날짜는 나중 것, 범위 밖 값은 잘라 내고 잘못된 항목은 버린다
+    expect(
+      sanitizeSettings({
+        program: {
+          startDate: '2026-12-01',
+          rcTargets: [
+            { from: '2026-12-05', target: 4 },
+            { from: '2026-12-01', target: 8 },
+            { from: '2026-12-05', target: 99 },
+            { from: '어제', target: 3 },
+            { from: '2026-12-03', target: 'x' },
+          ],
+        },
+      }).program?.rcTargets,
+    ).toEqual([
+      { from: '2026-12-01', target: 8 },
+      { from: '2026-12-05', target: 15 },
+    ])
   })
 
   it('새 목록 설정은 문자열만 남기고 한도 안으로 자른다', () => {
-    const many = Array.from({ length: 400 }, (_, i) => `낱말${i}`)
+    const many = Array.from({ length: 1200 }, (_, i) => `낱말${i}`)
     const s = sanitizeSettings({ ignoredSigns: many, seenSignCandidates: many, mySigns: many })
     expect(s.ignoredSigns).toHaveLength(IGNORED_SIGNS_MAX)
     expect(s.seenSignCandidates).toHaveLength(SEEN_SIGN_CANDIDATES_MAX)
@@ -289,7 +308,7 @@ describe('꿈 신호 찾기 · 2주 프로그램 상태', () => {
     expect(getState().settings.program).toBeNull()
 
     actions.startProgram('2026-12-01')
-    expect(getState().settings.program).toEqual({ startDate: '2026-12-01', manualDone: [] })
+    expect(getState().settings.program).toEqual({ startDate: '2026-12-01', manualDone: [], rcTargets: [{ from: '2026-12-01', target: DEFAULT_SETTINGS.rcPerDay }] })
     actions.setProgramTaskDone('read-mild', true)
     actions.setProgramTaskDone('read-mild', true)
     expect(getState().settings.program?.manualDone).toEqual(['read-mild'])
@@ -305,11 +324,15 @@ describe('꿈 신호 찾기 · 2주 프로그램 상태', () => {
     await flushStore()
     __resetStoreForTests()
     await initStore()
-    expect(getState().settings.program).toEqual({ startDate: '2026-12-03', manualDone: ['pick-signs'] })
+    expect(getState().settings.program).toEqual({
+      startDate: '2026-12-03',
+      manualDone: ['pick-signs'],
+      rcTargets: [{ from: '2026-12-03', target: DEFAULT_SETTINGS.rcPerDay }],
+    })
 
     // 다시 시작하면 체크가 비워진다
     actions.startProgram('2026-12-10')
-    expect(getState().settings.program).toEqual({ startDate: '2026-12-10', manualDone: [] })
+    expect(getState().settings.program).toEqual({ startDate: '2026-12-10', manualDone: [], rcTargets: [{ from: '2026-12-10', target: DEFAULT_SETTINGS.rcPerDay }] })
     actions.endProgram()
     expect(getState().settings.program).toBeNull()
   })
@@ -325,10 +348,71 @@ describe('꿈 신호 찾기 · 2주 프로그램 상태', () => {
     expect(parseBackup(json).ok).toBe(true)
     expect((await importBackup(json)).ok).toBe(true)
     expect(getState().settings).toMatchObject({
-      program: { startDate: '2026-12-01', manualDone: [] },
+      program: { startDate: '2026-12-01', manualDone: [], rcTargets: [{ from: '2026-12-01', target: DEFAULT_SETTINGS.rcPerDay }] },
       ignoredSigns: ['바다'],
       seenSignCandidates: ['학교'],
     })
+  })
+})
+
+describe('프로그램 중 현실 확인 목표 변경', () => {
+  it('오늘부터 새 목표를 기록하고, 같은 날 다시 바꾸면 덮어쓴다', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 3, 15, 0))
+      actions.startProgram('2026-12-01')
+      actions.updateSettings({ rcPerDay: 3 })
+      actions.updateSettings({ rcPerDay: 4 })
+      expect(getState().settings.program?.rcTargets).toEqual([
+        { from: '2026-12-01', target: DEFAULT_SETTINGS.rcPerDay },
+        { from: '2026-12-03', target: 4 },
+      ])
+      // 새벽 4시 전에는 아직 전날로 본다
+      vi.setSystemTime(new Date(2026, 11, 5, 2, 0))
+      actions.updateSettings({ rcPerDay: 6 })
+      expect(getState().settings.program?.rcTargets.at(-1)).toEqual({ from: '2026-12-04', target: 6 })
+      // 다른 설정만 바꾸면 기록하지 않는다
+      actions.updateSettings({ haptics: false })
+      expect(getState().settings.program?.rcTargets).toHaveLength(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('내일 시작할 프로그램이면 바꾼 목표를 시작일부터 쓴다', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 3, 21, 0))
+      actions.startProgram('2026-12-04')
+      actions.updateSettings({ rcPerDay: 5 })
+      expect(getState().settings.program?.rcTargets).toEqual([{ from: '2026-12-04', target: 5 }])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('프로그램이 없으면 아무것도 기록하지 않는다', () => {
+    actions.updateSettings({ rcPerDay: 5 })
+    expect(getState().settings.program).toBeNull()
+  })
+})
+
+describe('꿈 신호 목록 한도', () => {
+  it('본 낱말 목록이 가득 차도, 지금 보인 낱말은 버려지지 않는다', () => {
+    const fillers = Array.from({ length: SEEN_SIGN_CANDIDATES_MAX - 2 }, (_, i) => `채움${i}`)
+    actions.updateSettings({ seenSignCandidates: ['엘리베이터', '학교', ...fillers] })
+    actions.markSignCandidatesSeen(['엘리베이터', '학교', '바다'])
+    const seen = getState().settings.seenSignCandidates
+    expect(seen).toHaveLength(SEEN_SIGN_CANDIDATES_MAX)
+    expect(seen.slice(-3)).toEqual(['엘리베이터', '학교', '바다'])
+    expect(seen).not.toContain('채움0')
+  })
+
+  it('저장된 목록이 한도를 넘으면 최근 것을 남긴다', () => {
+    const many = Array.from({ length: IGNORED_SIGNS_MAX + 5 }, (_, i) => `낱말${i}`)
+    const s = sanitizeSettings({ ignoredSigns: many })
+    expect(s.ignoredSigns[0]).toBe('낱말5')
+    expect(s.ignoredSigns.at(-1)).toBe(`낱말${IGNORED_SIGNS_MAX + 4}`)
   })
 })
 

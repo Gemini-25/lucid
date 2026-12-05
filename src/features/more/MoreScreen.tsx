@@ -7,7 +7,7 @@ export { GuideDetailScreen, GuideScreen } from './GuideScreen'
 export { SettingsScreen } from './SettingsScreen'
 export { StatsScreen } from './StatsScreen'
 
-const APP_VERSION = '1.0.0'
+const APP_VERSION = '1.1.0'
 
 const ROWS = [
   {
