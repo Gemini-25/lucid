@@ -20,7 +20,10 @@ import {
 export type VoiceDevice = 'checking' | 'ready' | 'no-korean' | 'unsupported'
 /** off: 설정이 꺼져 있음 · failed: 연달아 실패해서 이 화면에서는 더 말하지 않음 */
 export type VoiceState = 'off' | VoiceDevice | 'failed'
-/** done: 끝까지 말함 · cut: 우리가 끊음 · failed: 말하지 못했거나 중간에 끊김 · off: 음성 안내를 쓰지 않음 */
+/**
+ * done: 끝까지 말함 · cut: 우리가 끊음 · off: 음성 안내를 쓰지 않음
+ * failed: 말하지 못했거나 중간에 끊김 (앱이 가려져 있어서 말하지 않은 것도 포함). 부른 쪽은 지금까지의 신호로 이어 가면 됩니다.
+ */
 export type SayResult = 'done' | 'cut' | 'failed' | 'off'
 
 export interface VoiceGuide {
@@ -41,6 +44,11 @@ const MAX_STRIKES = 2
 const WATCHDOG_EXTRA_MS = 4_000
 /** 문장을 끊을 때, 어림한 시간보다 이만큼(긴 문장은 어림값의 절반) 넘게 끝났다는 소식이 없었다면 실패로 셉니다 */
 const OVERDUE_MIN_MS = 1_500
+
+/** 앱이 화면에서 가려져 있는지 (홈 버튼, 다른 앱, 화면 꺼짐) */
+function appHidden(): boolean {
+  return document.visibilityState === 'hidden'
+}
 
 function toDevice(status: TtsStatus | null): VoiceDevice {
   if (status === null) return 'checking'
@@ -126,6 +134,9 @@ export function useVoiceGuide(): VoiceGuide {
       if (!active || !text.trim()) return Promise.resolve<SayResult>('off')
       // 방금 끊은 문장으로 실패 한도를 넘겼다면, 이 문장부터는 말하지 않고 바로 실패로 답합니다.
       if (failedRef.current) return Promise.resolve<SayResult>('failed')
+      // 앱이 가려져 있는 동안에는 새로 말을 시작하지 않습니다. (타이머가 얼마 동안 계속 돌 수 있어요)
+      // 엔진 탓이 아니므로 실패 횟수에는 넣지 않아요.
+      if (appHidden()) return Promise.resolve<SayResult>('failed')
       return new Promise<SayResult>((resolve) => {
         const cur: Line = { startedAt: null, overdueMs: 0, timer: 0, resolve }
         line.current = cur
@@ -163,17 +174,17 @@ export function useVoiceGuide(): VoiceGuide {
   )
 
   // 설정을 끄면 실패 기록도 지웁니다. 다시 켜는 것은 "한 번 더 해 보자"는 뜻이니까요.
+  if (!enabled && failed) setFailed(false)
   useEffect(() => {
     if (enabled) return
     strikes.current = 0
     failedRef.current = false
-    setFailed(false)
   }, [enabled])
 
-  // 스위치를 끄거나 음성을 쓸 수 없게 되면 바로 조용해집니다.
+  // 스위치를 끄거나 음성을 쓸 수 없게 되면 바로 조용해집니다. (이렇게 끊긴 문장은 실패로 세지 않아요)
   useEffect(() => {
-    if (!active) stop()
-  }, [active, stop])
+    if (!active) cut(false)
+  }, [active, cut])
 
   // 앱이 가려지면(홈 버튼, 화면 꺼짐) 말을 멈추고, 돌아왔을 때 남아 있는 문장이 있어도 버립니다.
   // 화면을 떠날 때도 마찬가지예요. 이렇게 끊긴 문장은 실패로 세지 않습니다.

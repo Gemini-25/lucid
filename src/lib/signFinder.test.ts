@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  RECURRING_WORDS_LIMIT,
+  RECURRING_WORDS_MIN_COUNT,
   SIGN_FINDER_MAX_CANDIDATES,
   SIGN_FINDER_MIN_COUNT,
   SIGN_FINDER_MIN_DREAMS,
   __resetSignFinderForTests,
+  findRecurringWords,
   findSignCandidates,
+  type RecurringWord,
   type SignCandidate,
 } from './signFinder'
 import type { DreamEntry } from './types'
@@ -911,5 +915,270 @@ describe('findSignCandidates: 속도와 기억', () => {
     // 목록만 바뀌면 낱말 분석은 다시 하지 않고 걸러 내기만 해요
     for (let i = 0; i < 20; i++) findSignCandidates(dreams, { mySigns: [`신호${i}`], ignored: [] })
     expect(performance.now() - started).toBeLessThan(200)
+  })
+})
+
+/* ------------------------------ 자주 나오는 낱말 (통계의 낱말 구름) ------------------------------ */
+
+/** 개수 제한 없이 모든 낱말 */
+function allWords(dreams: DreamEntry[], minCount?: number): RecurringWord[] {
+  return findRecurringWords(dreams, { minCount, limit: 100_000 })
+}
+
+function wordCounts(list: RecurringWord[]): Record<string, number> {
+  return Object.fromEntries(list.map((w) => [w.word, w.count]))
+}
+
+/** 꿈 일기의 검색이 살펴보는 꼴(NFC, 소문자)의 제목·내용에 그 낱말이 글자 그대로 들어 있는 꿈의 편수 */
+function dreamsSearchable(dreams: DreamEntry[], word: string): number {
+  return dreams.filter((d) => `${d.title}\n${d.content}`.normalize('NFC').toLowerCase().includes(word)).length
+}
+
+/** 모든 낱말이 지켜야 하는 조건 */
+function expectWordsWellFormed(list: RecurringWord[], dreams: DreamEntry[], minCount = 2): void {
+  expect(new Set(list.map((w) => w.word)).size).toBe(list.length)
+  for (const w of list) {
+    expect(w.word, w.word).toMatch(/^[가-힣]{2,8}$/)
+    expect(Number.isInteger(w.count), w.word).toBe(true)
+    expect(w.count, w.word).toBeGreaterThanOrEqual(minCount)
+    expect(JUNK, w.word).not.toContain(w.word)
+    // 그 낱말로 꿈 일기를 검색하면(글자 그대로 찾기) 적어도 여기서 말한 편수만큼은 나와요
+    expect(dreamsSearchable(dreams, w.word), w.word).toBeGreaterThanOrEqual(w.count)
+  }
+  // 많이 나온 순
+  for (let i = 1; i < list.length; i++) expect(list[i - 1].count).toBeGreaterThanOrEqual(list[i].count)
+}
+
+describe('findRecurringWords: 두 편 이상에 나온 낱말', () => {
+  const a = journal(JOURNAL_A)
+  const b = journal(JOURNAL_B, 'b')
+
+  it('기본은 두 편 이상, 30개까지예요', () => {
+    expect(RECURRING_WORDS_MIN_COUNT).toBe(2)
+    expect(RECURRING_WORDS_LIMIT).toBe(30)
+    const both = [...a, ...b]
+    const words = findRecurringWords(both)
+    expect(words).toHaveLength(30)
+    expect(words).toEqual(allWords(both).slice(0, 30))
+    expect(words.every((w) => w.count >= 2)).toBe(true)
+    expectWordsWellFormed(words, both)
+  })
+
+  it('세 편 이상에 나온 낱말은 꿈 신호 후보와 같은 낱말, 같은 편수, 같은 차례예요', () => {
+    const candidates = allCandidates(a)
+    const words = allWords(a)
+    expect(words.filter((w) => w.count >= 3)).toEqual(candidates.map((c) => ({ word: c.stem, count: c.count })))
+    expect(allWords(a, 3)).toEqual(candidates.map((c) => ({ word: c.stem, count: c.count })))
+    expect(allWords(b, 3)).toEqual(allCandidates(b).map((c) => ({ word: c.stem, count: c.count })))
+  })
+
+  it('두 편에만 나온 명사도 찾고, 엉뚱한 낱말은 끼지 않아요', () => {
+    expect(wordCounts(allWords(a).filter((w) => w.count === 2))).toEqual({ 물속: 2, 숫자: 2, 회사: 2, 옆자리: 2, 운동장: 2 })
+    expect(wordCounts(allWords(b))).toEqual({
+      회사: 5,
+      화장실: 4,
+      고양이: 4,
+      지하철: 4,
+      비행기: 4,
+      자동차: 4,
+      전화: 4,
+      번호: 2,
+      얼굴: 2,
+    })
+    for (const dreams of [a, b, [...a, ...b]]) {
+      const words = allWords(dreams)
+      for (const junk of JUNK) expect(words.map((w) => w.word), junk).not.toContain(junk)
+      expectWordsWellFormed(words, dreams)
+      // 편수는 글자만 세어 본 값과도 같아요 (알고리즘과 무관한 검산)
+      for (const w of words) expect(w.count, w.word).toBe(dreamsContaining(dreams, w.word))
+    }
+  })
+
+  it('많이 나온 순, 같으면 최근에 나온 순으로 늘 같은 차례예요', () => {
+    const order = allWords(a).map((w) => w.word)
+    expect(order.slice(0, 7)).toEqual(['친구', '학교', '계단', '엘리베이터', '바다', '엄마', '시험'])
+    expect(order.slice(-5)).toEqual(['물속', '숫자', '회사', '옆자리', '운동장'])
+    // 저장된 순서가 뒤섞여 있어도 결과는 같아요
+    expect(allWords(a.slice().reverse())).toEqual(allWords(a))
+    const shuffled = a.slice().sort((x, y) => (x.id.length - y.id.length) * 7 + x.content.length - y.content.length)
+    expect(allWords(shuffled).map((w) => w.word)).toEqual(order)
+  })
+
+  it('꿈이 두 편뿐이어도 찾아요 (꿈 신호 후보처럼 다섯 편을 기다리지 않아요)', () => {
+    const two = journal(
+      [
+        ['', '기차를 탔다. 창밖으로 바다가 보였다.'],
+        ['', '기차가 떠나 버렸다. 한참 걸었다.'],
+      ],
+      't',
+    )
+    expect(findRecurringWords(two)).toEqual([{ word: '기차', count: 2 }])
+    expect(findSignCandidates(two, NONE).candidates).toEqual([])
+    // 한 편 안에서 여러 번 나온 것은 되풀이가 아니에요
+    const one = journal([['기차', '기차를 탔다. 기차가 흔들렸다. 기차에서 내렸다.']], 'o')
+    expect(findRecurringWords(one)).toEqual([])
+    expect(findRecurringWords([])).toEqual([])
+  })
+
+  it('한 편에서 여러 번 나와도 한 번으로 세요', () => {
+    const dreams = journal(
+      [
+        ['', '등대를 봤다. 등대가 높았다. 등대에 올라갔다.'],
+        ['', '등대가 깜빡였다.'],
+        ['', '비가 왔다.'],
+      ],
+      'c',
+    )
+    expect(findRecurringWords(dreams)).toEqual([{ word: '등대', count: 2 }])
+  })
+
+  it('내 꿈 신호에 있거나 "관심 없음" 으로 넘긴 낱말도 빼지 않아요', () => {
+    const hidden = findSignCandidates(a, { mySigns: ['학교', '돌아가신 할머니'], ignored: ['친구', '바다'], max: 1000 })
+    expect(stems(hidden.candidates)).not.toContain('학교')
+    expect(stems(hidden.candidates)).not.toContain('친구')
+    const words = wordCounts(allWords(a))
+    expect(words).toMatchObject({ 학교: 5, 할머니: 4, 친구: 7, 바다: 5 })
+  })
+
+  it('minCount 와 limit 이 이상하면 기본값을 써요', () => {
+    const base = findRecurringWords(a)
+    for (const minCount of [0, 1, -3, NaN, 1.9]) {
+      __resetSignFinderForTests()
+      expect(findRecurringWords(a, { minCount }), String(minCount)).toEqual(base)
+    }
+    for (const limit of [0, -1, NaN]) {
+      __resetSignFinderForTests()
+      expect(findRecurringWords(a, { limit }), String(limit)).toEqual(base)
+    }
+    __resetSignFinderForTests()
+    expect(findRecurringWords(a, { limit: 3.7 })).toEqual(base.slice(0, 3))
+    expect(findRecurringWords(a, { minCount: 5.2, limit: 1000 }).map((w) => w.count)).toEqual([7, 5, 5, 5, 5, 5, 5])
+    expect(findRecurringWords(a, { minCount: 99 })).toEqual([])
+    expect(() => findRecurringWords(undefined as unknown as DreamEntry[])).not.toThrow()
+    expect(findRecurringWords(undefined as unknown as DreamEntry[])).toEqual([])
+    expect(() => findRecurringWords(a, null as unknown as { limit: number })).not.toThrow()
+  })
+})
+
+describe('findRecurringWords: 낱말은 센 꿈마다 글자 그대로 들어 있어요', () => {
+  it('풀어쓴 자모(NFD)로 적힌 낱말은 합친 글자로 돌려주고, 검색에서도 그대로 찾을 수 있어요', () => {
+    const nfd = '\u1112\u1161\u11a8\u1100\u116d' // 학교
+    expect(nfd.normalize('NFC')).toBe('학교')
+    const dreams = [dream(0, '', `${nfd}에 갔다.`), dream(1, '', '학교가 컸다.'), dream(2, '', `${nfd}를 헤맸다.`)]
+    const words = findRecurringWords(dreams)
+    expect(words).toEqual([{ word: '학교', count: 3 }])
+    expect(dreamsSearchable(dreams, '학교')).toBe(3)
+    // 글자만 그대로 세면(합치지 않으면) 한 편뿐이에요
+    expect(dreamsContaining(dreams, '학교')).toBe(1)
+  })
+
+  it('긴 글이 낱말 한가운데에서 잘려 다른 낱말처럼 보여도, 검색에 나오지 않을 꿈은 세지 않아요', () => {
+    // 풀어쓴 자모로 적은 '바닥'(ᄇ ᅡ ᄃ ᅡ ᆨ)이 6000자 경계에 걸려 받침이 잘리면, 앞부분만 보는 분석에는 '바다' 로 보여요.
+    const floorNfd = '\u1107\u1161\u1103\u1161\u11a8'
+    expect(floorNfd.normalize('NFC')).toBe('바닥')
+    // 제목이 없으면 내용만 봐요. 앞의 5996자 뒤에 자모 다섯 개가 오면 마지막 하나(받침)가 6000자 밖으로 밀려나요.
+    const head = `${'걸었다. '.repeat(1199)} `
+    expect(head).toHaveLength(6000 - 4)
+    const cut = dream(0, '', `${head}${floorNfd} 위에 누웠다.`)
+    expect(cut.content.slice(0, 6000).normalize('NFC').endsWith(' 바다')).toBe(true)
+    expect(cut.content.normalize('NFC')).toContain('바닥 위에')
+    expect(cut.content.normalize('NFC')).not.toContain('바다')
+    const dreams = [
+      cut,
+      dream(1, '', '바다를 봤다.'),
+      dream(2, '', '바다에 갔다.'),
+      dream(3, '', '비가 왔다.'),
+      dream(4, '', '하늘을 날았다.'),
+    ]
+    // 앞부분만 보는 분석은 잘린 글도 '바다' 가 나온 꿈으로 세요 (꿈 신호 후보의 편수)
+    expect(findSignCandidates(dreams, NONE).candidates.map((c) => [c.stem, c.count])).toEqual([['바다', 3]])
+    // 낱말 구름은 검색으로 찾을 수 있는 두 편만 세요
+    expect(dreamsSearchable(dreams, '바다')).toBe(2)
+    expect(findRecurringWords(dreams)).toEqual([{ word: '바다', count: 2 }])
+    // 그렇게 줄어서 기준(두 편)에 못 미치면 내놓지 않아요
+    __resetSignFinderForTests()
+    expect(findRecurringWords([cut, dream(1, '', '바다를 봤다.'), dream(2, '', '비가 왔다.')])).toEqual([])
+  })
+
+  it('편수가 줄어든 낱말은 줄어든 편수의 자리로 내려가요', () => {
+    const floorNfd = '\u1107\u1161\u1103\u1161\u11a8'
+    const head = `${'걸었다. '.repeat(1199)} `
+    const dreams = [
+      dream(0, '', `${head}${floorNfd} 위에 누웠다.`),
+      dream(1, '', '바다를 봤다. 등대가 보였다.'),
+      dream(2, '', '바다에 갔다. 등대에 올라갔다.'),
+      dream(3, '', '등대를 그렸다.'),
+    ]
+    expect(findRecurringWords(dreams)).toEqual([
+      { word: '등대', count: 3 },
+      { word: '바다', count: 2 },
+    ])
+  })
+
+  it('이상한 글이 섞여도 멈추지 않고, 약속은 그대로 지켜요', () => {
+    const weird: DreamEntry[] = [
+      dream(0, '', ''),
+      dream(1, '   ', '\n\n\t  '),
+      dream(2, '😱😱😱', '🌙✨ 우와아아아아아아아아아아아아아아아아아아아아아아아 😴'),
+      dream(3, '', '가'.repeat(5000)),
+      dream(4, 'TV 3대, Wi-Fi…', 'the cat sat on the mat. THE CAT. 2026-12-05 ???? !!!! ㅋㅋㅋㅋ ㅠㅠ ㅎㅎ'),
+      dream(5, '', '을 를 이 가 에 의 와 과 로 도 만 는 은 에서 에게 까지 부터'),
+      dream(6, '', '\u1112\u1161\u11a8\u1100\u116d에 갔다. \u1112\u1161\u11a8\u1100\u116d가 컸다.'),
+      dream(7, '', 'ㄱㄴㄷ ㅏㅑㅓ 가\u200b나\u200b다 \ud83d 깨진 글자 \udc00'),
+      dream(8, '', '학교에 갔다. 학교가 컸다.'),
+      { ...dream(9, '', '학교를 헤맸다.'), title: 42 as unknown as string },
+      { ...dream(10, '', ''), content: null as unknown as string },
+    ]
+    const words = findRecurringWords(weird)
+    expect(words).toEqual([{ word: '학교', count: 3 }])
+    expectWordsWellFormed(words, weird)
+  })
+})
+
+describe('findRecurringWords: 속도와 기억', () => {
+  it('같은 입력으로 다시 부르면 지난 결과를 그대로 돌려줘요', () => {
+    const dreams = journal(JOURNAL_A)
+    const first = findRecurringWords(dreams)
+    expect(findRecurringWords(dreams)).toBe(first)
+    expect(findRecurringWords(dreams, {})).toBe(first)
+    expect(findRecurringWords(dreams, { minCount: 2, limit: 30 })).toBe(first)
+    // 꿈 신호 후보를 찾는 계산과 서로 기억을 지우지 않아요
+    const candidates = findSignCandidates(dreams, NONE)
+    expect(findRecurringWords(dreams)).toBe(first)
+    expect(findSignCandidates(dreams, NONE)).toBe(candidates)
+    // 조건이 바뀌거나 일기가 바뀌면(새 배열) 다시 계산
+    const fewer = findRecurringWords(dreams, { limit: 5 })
+    expect(fewer).not.toBe(first)
+    expect(fewer).toEqual(first.slice(0, 5))
+    const edited = [dream(-1, '', '운동장에 갔다.'), ...dreams]
+    const again = findRecurringWords(edited, { limit: 1000 })
+    expect(again.find((w) => w.word === '운동장')).toEqual({ word: '운동장', count: 3 })
+  })
+
+  it('300편 × 20000자도 금방 끝나고, 기억해 둔 결과는 다시 계산하지 않아요', () => {
+    const sentences = [...JOURNAL_A, ...JOURNAL_B].flatMap(([, content]) => content.split('. '))
+    let seed = 2026
+    const next = (): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648
+      return seed
+    }
+    const dreams: DreamEntry[] = []
+    for (let i = 0; i < 300; i++) {
+      let text = ''
+      while (text.length < 20_000) text += `${sentences[next() % sentences.length]}. `
+      dreams.push(dream(i, '', text.slice(0, 20_000), 'w'))
+    }
+    const started = performance.now()
+    const words = findRecurringWords(dreams)
+    const elapsed = performance.now() - started
+    // 같은 문장들을 되풀이해 만든 글이라 낱말의 가짓수는 많지 않아요.
+    expect(words.length).toBeGreaterThan(10)
+    expect(words.length).toBeLessThanOrEqual(RECURRING_WORDS_LIMIT)
+    expect(elapsed).toBeLessThan(2000)
+    expectWordsWellFormed(words, dreams)
+
+    const again = performance.now()
+    for (let i = 0; i < 500; i++) expect(findRecurringWords(dreams)).toBe(words)
+    expect(performance.now() - again).toBeLessThan(100)
   })
 })

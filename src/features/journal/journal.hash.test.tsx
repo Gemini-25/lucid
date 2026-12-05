@@ -140,7 +140,7 @@ describe('꿈 일기 (HashRouter)', () => {
     expect(screen.getByTestId('journal-search')).toHaveValue('바다')
     expect(lucidFilter()).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
-    expect(screen.getByTestId('journal-summary')).toHaveTextContent('검색 결과 1개')
+    expect(screen.getByTestId('journal-summary')).toHaveTextContent('검색 결과 1편')
   })
 
   it('목록 밖에서 쓴 새 꿈의 상세에서 돌아오면, 예전 검색어를 되살리지 않아 새 꿈이 보인다', async () => {

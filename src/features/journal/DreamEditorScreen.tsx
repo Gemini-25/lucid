@@ -13,7 +13,7 @@ import {
   ToggleRow,
   toast,
 } from '../../components/ui'
-import { formatRelativeDate, todayKey } from '../../lib/dates'
+import { formatDate, formatRelativeDate, todayKey } from '../../lib/dates'
 import { hapticSuccess } from '../../lib/platform'
 import { actions, useStore } from '../../lib/store'
 import {
@@ -42,6 +42,8 @@ import {
   newDreamDefaults,
   normalizeTags,
   orderTechniques,
+  requestedDate,
+  returnStateAfterSave,
   signSuggestions,
   tagSuggestions,
   toDreamInput,
@@ -56,17 +58,36 @@ interface EditorBoot {
   initial: DreamForm
   /** 임시 저장을 불러왔는지 */
   restored: boolean
+  /** 불러온 임시 저장의 날짜를, 달력에서 고른 날짜로 바꿔서 보여 주는지 */
+  redated: boolean
 }
 
-function bootEditor(dream: DreamEntry | null, data: Pick<AppData, 'sessions' | 'activeSession'>): EditorBoot {
+/**
+ * wanted: 꿈 달력에서 고른 날짜 (새 기록에만 쓰고, 없으면 오늘)
+ *  - 쓰다 만 기록이 없으면 그 날짜의 빈 폼으로 시작합니다. 이 상태가 '아무것도 쓰지 않은' 기준이라
+ *    그대로 나가도 묻지 않고, 임시 저장도 남기지 않아요.
+ *  - 쓰다 만 기록이 있으면 글은 그대로 두고 날짜만 고른 날로 맞춘 뒤, 그렇게 했다고 화면에 알립니다.
+ */
+function bootEditor(
+  dream: DreamEntry | null,
+  data: Pick<AppData, 'sessions' | 'activeSession'>,
+  wanted: string | null,
+): EditorBoot {
   if (dream) {
     const form = formFromDream(dream)
-    return { baseline: form, initial: form, restored: false }
+    return { baseline: form, initial: form, restored: false, redated: false }
   }
-  const baseline = newDreamDefaults(data)
-  const draft = readDraft(baseline)
-  if (draft && !formsEqual(draft, baseline)) return { baseline, initial: draft, restored: true }
-  return { baseline, initial: baseline, restored: false }
+  const defaults = newDreamDefaults(data)
+  const baseline = wanted === null ? defaults : { ...defaults, date: wanted }
+  // readDraft 는 기본값의 날짜를 '오늘' 로 보고 그보다 뒤 날짜를 버리므로, 고른 날짜가 아니라 오늘 날짜의 기본값을 넘깁니다.
+  const draft = readDraft(defaults)
+  if (draft && !formsEqual(draft, defaults)) {
+    if (wanted === null || draft.date === wanted) return { baseline, initial: draft, restored: true, redated: false }
+    const moved = { ...draft, date: wanted }
+    // 날짜만 다르게 남아 있던 임시 저장이라면 불러올 글이 없으니 빈 폼으로 시작합니다.
+    if (!formsEqual(moved, baseline)) return { baseline, initial: moved, restored: true, redated: true }
+  }
+  return { baseline, initial: baseline, restored: false, redated: false }
 }
 
 /** 꿈 기록 작성(/journal/new) · 수정(/journal/:id/edit) 화면 */
@@ -106,7 +127,9 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
   const fromDetail = cameFromDetail(location.state)
   const returnAfterSave = shouldReturnAfterSave(location.state)
 
-  const [boot] = useState(() => bootEditor(dream, { sessions, activeSession }))
+  const [boot] = useState(() =>
+    bootEditor(dream, { sessions, activeSession }, isNew ? requestedDate(location.state) : null),
+  )
   const [form, setForm] = useState<DreamForm>(boot.initial)
   /** 화면을 연 뒤로 바뀐 내용이 있는지 비교할 기준 */
   const [reference, setReference] = useState<DreamForm>(boot.initial)
@@ -116,7 +139,10 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
   const savedRef = useRef(false)
   const contentRef = useRef<HTMLTextAreaElement>(null)
 
-  const stopDraft = useDraftAutosave(isNew, form, boot.baseline)
+  // 날짜만 맞춰서 보여 주는 임시 저장은, 손대기 전에는 저장해 둔 것(원래 날짜)을 덮어쓰지 않습니다.
+  // 열어만 보고 나가면 임시 저장이 그대로 남고, 무엇이든 고치면 그때부터 고른 날짜로 다시 저장해요.
+  const untouchedRedated = boot.redated && form === boot.initial
+  const stopDraft = useDraftAutosave(isNew && !untouchedRedated, form, boot.baseline)
 
   const dateId = useId()
   const titleId = useId()
@@ -181,6 +207,8 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
     }
     savedRef.current = true
     stopDraft()
+    // 날짜만 맞춘 채 손대지 않고 저장한 경우에는 자동 저장이 꺼져 있었으므로 여기서 직접 지웁니다.
+    clearDraft()
     rememberSigns(saved.dreamSigns)
     if (saved.lucid) {
       void hapticSuccess()
@@ -190,7 +218,8 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
     }
     // 수면 모드에서 메모하러 온 경우에는 원래 화면으로 돌아갑니다.
     if (returnAfterSave && window.history.length > 1) navigate(-1)
-    else navigate(dreamPath(saved.id), { replace: true })
+    // 꿈 달력에서 연 새 기록이면, 상세의 '뒤로' 가 달력으로 돌아가도록 표시를 이어 줍니다.
+    else navigate(dreamPath(saved.id), { replace: true, state: returnStateAfterSave(location.state) })
   }
 
   const onConfirm = (): void => {
@@ -242,9 +271,11 @@ function EditorForm({ dream }: { dream: DreamEntry | null }) {
           <Card tight variant="highlight" testId="editor-draft-notice">
             <div className="row-between">
               <span className="small grow">
-                {boot.initial.date === today
-                  ? '쓰다 만 기록을 불러왔어요.'
-                  : `${formatRelativeDate(boot.initial.date)} 날짜로 쓰다 만 기록을 불러왔어요.`}
+                {boot.redated
+                  ? `쓰다 만 기록을 불러와서, 날짜를 고른 날(${formatDate(boot.initial.date, boot.initial.date.slice(0, 4) !== today.slice(0, 4))})로 맞췄어요.`
+                  : boot.initial.date === today
+                    ? '쓰다 만 기록을 불러왔어요.'
+                    : `${formatRelativeDate(boot.initial.date)} 날짜로 쓰다 만 기록을 불러왔어요.`}
               </span>
               <Button variant="secondary" data-testid="editor-draft-reset" onClick={() => setConfirm('reset')}>
                 새로 쓰기

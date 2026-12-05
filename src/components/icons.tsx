@@ -112,6 +112,15 @@ export const IconBell = (p: IconProps) =>
 
 export const IconChart = (p: IconProps) => base(<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3" />, p)
 
+export const IconCalendar = (p: IconProps) =>
+  base(
+    <>
+      <rect x="4" y="5.5" width="16" height="14.5" rx="2" />
+      <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
+    </>,
+    p,
+  )
+
 export const IconSettings = (p: IconProps) =>
   base(
     <>

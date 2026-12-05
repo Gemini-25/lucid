@@ -182,7 +182,7 @@ describe('JournalScreen (목록)', () => {
     expect(second.getByText('#대화')).toBeInTheDocument()
     expect(second.queryByText('#넷째')).not.toBeInTheDocument()
 
-    expect(screen.getByTestId('journal-summary')).toHaveTextContent('총 2개 · 자각몽 1개')
+    expect(screen.getByTestId('journal-summary')).toHaveTextContent('총 2편 · 자각몽 1회')
 
     await user.click(cards[0])
     expect(await screen.findByTestId('dream-detail')).toBeInTheDocument()
@@ -197,7 +197,7 @@ describe('JournalScreen (목록)', () => {
     renderApp(['/journal'])
 
     expect(screen.getAllByTestId('dream-card')).toHaveLength(3)
-    expect(screen.getByTestId('journal-summary')).toHaveTextContent('총 3개 · 자각몽 1개')
+    expect(screen.getByTestId('journal-summary')).toHaveTextContent('총 3편 · 자각몽 1회')
     const search = screen.getByTestId('journal-search')
     expect(search).toHaveAttribute('type', 'search')
     expect(search).toHaveAttribute('placeholder', '제목, 내용, 태그 검색')
@@ -206,7 +206,7 @@ describe('JournalScreen (목록)', () => {
     await user.type(search, 'sea')
     expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
     expect(screen.getByText('Flying over the SEA')).toBeInTheDocument()
-    expect(screen.getByTestId('journal-summary')).toHaveTextContent('검색 결과 1개')
+    expect(screen.getByTestId('journal-summary')).toHaveTextContent('검색 결과 1편')
 
     // 내용 검색
     await user.clear(search)

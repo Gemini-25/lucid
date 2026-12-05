@@ -326,12 +326,70 @@ export function shouldRestoreList(state: unknown): boolean {
   return typeof state === 'object' && state !== null && (state as { restoreList?: unknown }).restoreList === true
 }
 
-/**
- * '꿈 신호 찾기' 에서 예시를 눌러 상세로 들어갈 때 넘기는 라우터 state.
- * 상세에서 뒤로 가면 목록이 아니라 보던 찾기 화면으로 돌아갑니다.
- */
-export const FROM_SIGNS_STATE = { fromSigns: true } as const
+/** 꿈 달력 화면 주소 */
+export const CALENDAR_PATH = '/journal/calendar'
 
-export function cameFromSigns(state: unknown): boolean {
-  return typeof state === 'object' && state !== null && (state as { fromSigns?: unknown }).fromSigns === true
+/**
+ * 꿈(또는 새 기록 화면)을 연 화면이 기록(history) 한 칸 뒤에 그대로 남아 있을 때 넘기는 라우터 state.
+ * 상세의 '뒤로'·삭제가 목록으로 바꿔 넣지 않고, 기록을 한 칸 되돌려 보던 화면으로 돌아갑니다. (꿈 달력, 꿈 신호 찾기)
+ *
+ * 이 표시는 두 경우에만 붙입니다. 그래서 표시가 있으면 한 칸 뒤는 언제나 그 화면이에요.
+ *  - 연 화면이 꿈(또는 새 기록 화면)을 기록에 새로 쌓을 때
+ *  - 그렇게 연 새 기록을 저장하고, 그 자리를 상세로 바꿔 넣을 때 (returnStateAfterSave)
+ */
+export interface ReturnByHistoryState {
+  returnByHistory: true
+  /** 연 화면의 주소. 되돌아갈 기록이 없을 때(주소를 직접 연 경우)에만 대신 그리로 갑니다. */
+  opener: string
+}
+
+export function returnByHistoryState(opener: string): ReturnByHistoryState {
+  return { returnByHistory: true, opener }
+}
+
+export function returnsByHistory(state: unknown): boolean {
+  return (
+    typeof state === 'object' && state !== null && (state as { returnByHistory?: unknown }).returnByHistory === true
+  )
+}
+
+/** 되돌아갈 기록이 없을 때 대신 갈 화면. 앱 안의 경로가 적혀 있지 않으면 꿈 일기 목록입니다. */
+export function returnFallbackPath(state: unknown): string {
+  const opener = typeof state === 'object' && state !== null ? (state as { opener?: unknown }).opener : undefined
+  return typeof opener === 'string' && /^\/(?!\/)/.test(opener) ? opener : '/journal'
+}
+
+/**
+ * 새 기록을 저장한 뒤 그 자리에 바꿔 넣는 상세 화면으로 넘길 state.
+ * 연 화면이 한 칸 뒤에 남아 있다는 표시만 이어 주고, 그 밖의 값(고른 날짜 등)은 넘기지 않습니다.
+ */
+export function returnStateAfterSave(state: unknown): ReturnByHistoryState | undefined {
+  return returnsByHistory(state) ? returnByHistoryState(returnFallbackPath(state)) : undefined
+}
+
+/** 꿈 달력에서 고른 날짜로 새 기록을 시작할 때 넘기는 state */
+export function newDreamState(date: string): ReturnByHistoryState & { date: string } {
+  return { date, ...returnByHistoryState(CALENDAR_PATH) }
+}
+
+/** 새 기록의 날짜로 써 달라고 넘어온 값. 올바른 날짜 키이고 오늘이거나 지난 날일 때만 받아들입니다. */
+export function requestedDate(state: unknown, today: string = todayKey()): string | null {
+  const date = typeof state === 'object' && state !== null ? (state as { date?: unknown }).date : undefined
+  return isDateKey(date) && date <= today ? date : null
+}
+
+/** 검색어로 넘겨받는 낱말의 최대 길이 */
+const SEARCH_STATE_MAX = 50
+
+/** 통계의 '자주 나오는 낱말' 에서 목록으로 넘어갈 때 넘기는 state: 그 낱말로 검색한 채 엽니다. */
+export function searchState(word: string): { search: string } {
+  return { search: word }
+}
+
+/** 목록을 열 때 미리 넣어 달라고 넘어온 검색어. 없거나 빈 글이면 null */
+export function initialSearch(state: unknown): string | null {
+  const search = typeof state === 'object' && state !== null ? (state as { search?: unknown }).search : undefined
+  if (typeof search !== 'string') return null
+  const word = search.trim().slice(0, SEARCH_STATE_MAX).trim()
+  return word === '' ? null : word
 }

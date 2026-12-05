@@ -573,9 +573,17 @@ function bitCount(n: number): number {
   return count
 }
 
-function analyze(source: readonly DreamEntry[]): Analysis {
+/**
+ * minCount: 낱말이 나와야 하는 서로 다른 꿈의 편수, minDreams: 이보다 적은 편수로는 찾지 않습니다.
+ * (꿈 신호 후보는 3편·5편, 통계의 '자주 나오는 낱말' 은 2편·2편. 낱말을 고르는 규칙은 같아요)
+ */
+function analyze(
+  source: readonly DreamEntry[],
+  minCount: number = SIGN_FINDER_MIN_COUNT,
+  minDreams: number = SIGN_FINDER_MIN_DREAMS,
+): Analysis {
   const { dreams, texts } = recentWithText(source)
-  if (dreams.length < SIGN_FINDER_MIN_DREAMS) return { dreams, texts, found: [] }
+  if (dreams.length < minDreams) return { dreams, texts, found: [] }
 
   // 1) 어절마다 어느 꿈에 나왔는지 모읍니다.
   const tokenDocs = new Map<string, number[]>()
@@ -655,7 +663,7 @@ function analyze(source: readonly DreamEntry[]): Analysis {
       }
     }
     round++
-    if (docs.length < SIGN_FINDER_MIN_COUNT) continue
+    if (docs.length < minCount) continue
     docs.sort((a, b) => a - b)
     const item: Found = { stem, docs, tokens: new Set(stat.tokens) }
     if (stat.strong) found.push(item)
@@ -863,8 +871,87 @@ export function findSignCandidates(dreams: readonly DreamEntry[], opts: SignFind
   return result
 }
 
+/* ------------------------------ 자주 나오는 낱말 (통계의 낱말 구름) ------------------------------ */
+
+export interface RecurringWord {
+  /** 조사를 뗀 낱말 */
+  word: string
+  /** 이 낱말이 나온 꿈의 편수 (한 편 안에서 여러 번 나와도 한 번) */
+  count: number
+}
+
+export interface RecurringWordsOptions {
+  /** 낱말이 나와야 하는 서로 다른 꿈의 편수 (기본 2, 2보다 작게는 받지 않아요) */
+  minCount?: number
+  /** 돌려줄 낱말 수 (기본 30) */
+  limit?: number
+}
+
+/** 한 번만 나온 낱말은 '되풀이' 가 아니므로 받지 않습니다. */
+export const RECURRING_WORDS_MIN_COUNT = 2
+export const RECURRING_WORDS_LIMIT = 30
+
+/** 꿈 일기의 검색(제목·내용에서 글자 그대로 찾기)이 살펴보는 것과 같은 꼴로 다듬은 글 */
+function searchableText(dream: DreamEntry): string {
+  const title = typeof dream.title === 'string' ? dream.title : ''
+  const content = typeof dream.content === 'string' ? dream.content : ''
+  return `${title}\n${content}`.normalize('NFC').toLowerCase()
+}
+
+let lastWords: {
+  source: readonly DreamEntry[]
+  minCount: number
+  limit: number
+  result: RecurringWord[]
+} | null = null
+
+/**
+ * 일기의 여러 편에 되풀이되는 낱말을 돌려줍니다. (통계 화면의 '자주 나오는 낱말')
+ *  - 낱말을 고르는 규칙은 꿈 신호 후보와 같습니다. 놓치더라도 엉뚱한 낱말을 내놓지 않는 쪽을 택해요.
+ *    내 꿈 신호에 이미 있는 낱말이나 "관심 없음" 으로 넘긴 낱말도 빼지 않고 그대로 셉니다.
+ *  - 글이 있는 최근 꿈 300편까지 살펴보고, 많이 나온 순 → 최근에 나온 순 → 가나다순으로 limit 개까지 돌려줍니다.
+ *  - 돌려주는 낱말은 센 꿈마다 그 꿈의 제목이나 내용에 글자 그대로 들어 있습니다. 그래서 그 낱말로
+ *    꿈 일기를 검색하면(글자 그대로 찾는 검색) 여기서 말한 편수보다 적게 나오는 일이 없어요.
+ *  - 같은 입력으로 다시 부르면 지난 결과를 그대로 돌려줍니다.
+ */
+export function findRecurringWords(dreams: readonly DreamEntry[], opts: RecurringWordsOptions = {}): RecurringWord[] {
+  const source = Array.isArray(dreams) ? dreams : []
+  const minCount =
+    typeof opts?.minCount === 'number' && opts.minCount >= RECURRING_WORDS_MIN_COUNT
+      ? Math.floor(opts.minCount)
+      : RECURRING_WORDS_MIN_COUNT
+  const limit = typeof opts?.limit === 'number' && opts.limit > 0 ? Math.floor(opts.limit) : RECURRING_WORDS_LIMIT
+  if (lastWords !== null && lastWords.source === source && lastWords.minCount === minCount && lastWords.limit === limit) {
+    return lastWords.result
+  }
+
+  const analysis = analyze(source, minCount, minCount)
+  const searchable: Array<string | undefined> = []
+  const counted: RecurringWord[] = []
+  for (const item of analysis.found) {
+    // 분석은 긴 글의 앞부분만, 풀어쓴 자모는 합쳐서 봅니다. 검색이 보는 글에 낱말이 그대로 있는 꿈만 셉니다.
+    let count = 0
+    for (const doc of item.docs) {
+      let text = searchable[doc]
+      if (text === undefined) {
+        text = searchableText(analysis.dreams[doc])
+        searchable[doc] = text
+      }
+      if (text.includes(item.stem)) count++
+    }
+    if (count >= minCount) counted.push({ word: item.stem, count })
+  }
+  // analysis.found 는 이미 많이 나온 순 → 최근 순 → 가나다순입니다. 편수가 줄어든 낱말이 있을 때만 차례가 달라져요.
+  // (정렬은 같은 편수끼리의 차례를 그대로 둡니다)
+  counted.sort((a, b) => b.count - a.count)
+  const result = counted.slice(0, limit)
+  lastWords = { source, minCount, limit, result }
+  return result
+}
+
 /** 테스트 전용: 기억해 둔 계산을 지웁니다. */
 export function __resetSignFinderForTests(): void {
   lastAnalysis = null
   lastResult = null
+  lastWords = null
 }

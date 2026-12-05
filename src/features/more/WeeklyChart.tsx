@@ -42,8 +42,8 @@ function summarize(weeks: Array<{ label: string; total: number; lucid: number }>
   const total = weeks.reduce((a, w) => a + w.total, 0)
   const lucid = weeks.reduce((a, w) => a + w.lucid, 0)
   if (total === 0) return `최근 ${weeks.length}주 동안 기록한 꿈이 없어요.`
-  const parts = weeks.filter((w) => w.total > 0).map((w) => `${w.label} 주 ${w.total}개(자각몽 ${w.lucid}개)`)
-  return `최근 ${weeks.length}주 동안 꿈 ${total}개를 기록했고, 그중 자각몽은 ${lucid}개예요. 주별 기록: ${parts.join(', ')}.`
+  const parts = weeks.filter((w) => w.total > 0).map((w) => `${w.label} 주 ${w.total}편(자각몽 ${w.lucid}회)`)
+  return `최근 ${weeks.length}주 동안 꿈 ${total}편을 기록했고, 그중 자각몽은 ${lucid}회예요. 주별 기록: ${parts.join(', ')}.`
 }
 
 /** 주별 꿈 기록 막대 차트 (전체 높이 = 그 주의 꿈, 아래쪽 금색 = 자각몽) */

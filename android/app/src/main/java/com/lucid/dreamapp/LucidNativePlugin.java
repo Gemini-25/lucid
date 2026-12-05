@@ -84,8 +84,11 @@ public class LucidNativePlugin extends Plugin {
     private static final long INIT_TIMEOUT_MS = 6_000;
     /** 연결 실패 뒤 이 시간 안에는 다시 시도하지 않고 바로 "없음"으로 답합니다. */
     private static final long RETRY_AFTER_FAIL_MS = 5_000;
-    /** 마지막으로 쓴 뒤 이만큼 지나면 엔진과의 연결을 끊습니다. (음성 안내를 쓰지 않는 동안 엔진을 붙잡아 두지 않게) */
-    private static final long IDLE_RELEASE_MS = 60_000;
+    /**
+     * 마지막으로 쓴 뒤 이만큼 지나면 엔진과의 연결을 끊습니다. (음성 안내를 쓰지 않는 동안 엔진을 붙잡아 두지 않게)
+     * 너무 짧으면 안내 화면을 읽는 사이에 끊겨서, 세션의 첫 문장이 다시 연결하느라 늦어질 수 있습니다.
+     */
+    private static final long IDLE_RELEASE_MS = 5 * 60_000;
     /**
      * 읽는 빠르기: 엔진의 보통 속도. 웹 쪽의 시간 계산(문장이 제 칸 안에 끝나는지, 언제 실패로 볼지)이 이 속도를 전제로 합니다.
      * 그래서 휴대폰 설정의 "말하기 속도"는 따르지 않습니다.
@@ -93,6 +96,8 @@ public class LucidNativePlugin extends Plugin {
     private static final float SPEECH_RATE = 1.0f;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    /** 액티비티가 멈춰 있는지(화면 꺼짐·다른 앱). 메인 스레드에서 쓰고 tts 스레드에서 읽습니다. */
+    private volatile boolean inBackground = false;
     private final Object threadLock = new Object();
     private HandlerThread ttsThread; // threadLock 으로 보호
     private Handler ttsHandler; // threadLock 으로 보호 (한 번 만들어지면 바뀌지 않음)
@@ -152,9 +157,15 @@ public class LucidNativePlugin extends Plugin {
      */
     @PluginMethod
     public void ttsSpeak(final PluginCall call) {
+        final String text;
+        try {
+            text = call.getString("text");
+        } catch (RuntimeException e) {
+            finish(call, speakResult(false, "invalid"));
+            return;
+        }
         boolean posted;
         try {
-            final String text = call.getString("text");
             posted = post(() -> speak(call, text), true);
         } catch (RuntimeException e) {
             posted = false;
@@ -180,23 +191,36 @@ public class LucidNativePlugin extends Plugin {
     /** 시스템의 TTS 설정(없으면 엔진의 음성 데이터 설치 화면)을 엽니다. { opened } */
     @PluginMethod
     public void ttsOpenSettings(final PluginCall call) {
-        final Activity activity = getActivity();
+        Activity found;
+        try {
+            found = getActivity();
+        } catch (RuntimeException e) {
+            found = null;
+        }
+        final Activity activity = found;
         if (activity == null) {
-            call.resolve(new JSObject().put("opened", false));
+            finish(call, opened(false));
             return;
         }
-        activity.runOnUiThread(() -> {
+        // 화면을 여는 일과 그 응답은 메인 스레드에서 합니다.
+        main.post(() -> {
             // com.android.settings.TTS_SETTINGS 는 공개 SDK 상수가 아닙니다(AOSP 설정 앱의 인텐트 필터).
             // 제조사가 뺐을 수 있으므로, 실패하면 문서화된 ACTION_INSTALL_TTS_DATA 로 넘어갑니다.
             boolean opened =
                 tryStart(activity, new Intent("com.android.settings.TTS_SETTINGS")) ||
                 tryStart(activity, new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA));
             try {
-                call.resolve(new JSObject().put("opened", opened));
+                call.resolve(opened(opened));
             } catch (RuntimeException ignored) {
-                // 무시
+                // WebView 가 이미 정리된 경우 등
             }
         });
+    }
+
+    private static JSObject opened(boolean opened) {
+        JSObject out = new JSObject();
+        out.put("opened", opened);
+        return out;
     }
 
     private static boolean tryStart(Activity activity, Intent intent) {
@@ -210,11 +234,12 @@ public class LucidNativePlugin extends Plugin {
     }
 
     /**
-     * 화면이 꺼지거나 다른 앱으로 넘어가면 읽던 것을 멈추고, 엔진과의 연결도 놓아 둡니다.
+     * 화면이 꺼지거나 다른 앱으로 넘어가면 읽던 것을 멈추고, 돌아올 때까지 새로 읽지 않으며, 엔진과의 연결도 놓아 둡니다.
      * 돌아와서 다시 쓸 때 새로 연결하므로, 그사이 휴대폰의 음성 설정에서 바뀐 것(새로 받은 한국어 음성 등)도 그때 반영됩니다.
      */
     @Override
     protected void handleOnStop() {
+        inBackground = true;
         try {
             post(() -> {
                 stopQuietly();
@@ -224,6 +249,16 @@ public class LucidNativePlugin extends Plugin {
         } catch (RuntimeException ignored) {
             // 무시
         }
+    }
+
+    @Override
+    protected void handleOnStart() {
+        inBackground = false;
+    }
+
+    @Override
+    protected void handleOnResume() {
+        inBackground = false;
     }
 
     @Override
@@ -302,18 +337,26 @@ public class LucidNativePlugin extends Plugin {
     private void speak(final PluginCall call, final String text) {
         // 새 요청이 오면 기다리던 이전 요청은 "밀려남"으로 끝냅니다. (소리는 아래 QUEUE_FLUSH 가 끊습니다)
         resolveSpeak(false, "superseded");
-        if (closed) {
-            finish(call, speakResult(false, "destroyed"));
-            return;
-        }
-        if (text == null || text.trim().isEmpty() || text.length() > TextToSpeech.getMaxSpeechInputLength()) {
-            stopQuietly();
-            finish(call, speakResult(false, "invalid"));
-            return;
-        }
+        // 이 요청을 먼저 맡아 둡니다. 여기서부터는 어떤 경로로든(뜻밖의 예외로 guard 가 엔진을 버리는 경우까지)
+        // resolveSpeak 가 이 요청에 응답합니다.
         final String id = "lucid-" + (++seq);
         speakCall = call;
         speakId = id;
+        if (closed) {
+            resolveSpeak(false, "destroyed");
+            return;
+        }
+        if (text == null || text.trim().isEmpty() || text.length() > TextToSpeech.getMaxSpeechInputLength()) {
+            stopQuietly(); // 밀려난 앞 문장의 소리도 멈춥니다.
+            resolveSpeak(false, "invalid");
+            return;
+        }
+        if (inBackground) {
+            // 앱이 가려진 뒤에도 웹 쪽 타이머가 얼마 동안 돌 수 있습니다. 그동안 온 요청은 읽지 않습니다.
+            stopQuietly();
+            resolveSpeak(false, "background");
+            return;
+        }
         speakTimeout = guard(() -> {
             if (id.equals(speakId)) {
                 stopQuietly();

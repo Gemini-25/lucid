@@ -4,7 +4,7 @@ import { HashRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate 
 import { IconBook, IconHome, IconMoon, IconMore, IconTarget } from './components/icons'
 import { Button, ToastHost } from './components/ui'
 import { HomeScreen } from './features/home/HomeScreen'
-import { DreamDetailScreen, DreamEditorScreen, JournalScreen } from './features/journal/JournalScreen'
+import { CalendarScreen, DreamDetailScreen, DreamEditorScreen, JournalScreen } from './features/journal/JournalScreen'
 import { GuideDetailScreen, GuideScreen, MoreScreen, SettingsScreen, StatsScreen } from './features/more/MoreScreen'
 import { OnboardingScreen } from './features/onboarding/OnboardingScreen'
 import {
@@ -123,6 +123,8 @@ function Shell() {
         <Route path="/" element={<HomeScreen />} />
         <Route path="/journal" element={<JournalScreen />} />
         <Route path="/journal/new" element={<DreamEditorScreen />} />
+        {/* 꿈 달력: 주소가 /journal/:id 와 같은 모양이라 그보다 먼저 적어 둡니다 */}
+        <Route path="/journal/calendar" element={<CalendarScreen />} />
         <Route path="/journal/:id" element={<DreamDetailScreen />} />
         <Route path="/journal/:id/edit" element={<DreamEditorScreen />} />
         <Route path="/practice" element={<PracticeScreen />} />

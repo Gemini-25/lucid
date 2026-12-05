@@ -2,10 +2,13 @@ import { useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button, Card, Chip, EmptyState, ProgressBar, Screen, Stat, useNow } from '../../components/ui'
 import { formatDate, fromDateKey, toDateKey } from '../../lib/dates'
+import { findRecurringWords } from '../../lib/signFinder'
 import { computeStats } from '../../lib/stats'
 import { useStore } from '../../lib/store'
 import { PRACTICE_LABEL, TECHNIQUE_LABEL, type PracticeType } from '../../lib/types'
+import { RecordHeatmap } from './RecordHeatmap'
 import { WeeklyChart } from './WeeklyChart'
+import { WordCloud } from './WordCloud'
 import './more.css'
 
 const PRACTICE_TYPES = Object.keys(PRACTICE_LABEL) as PracticeType[]
@@ -20,6 +23,8 @@ export function StatsScreen() {
   // 화면을 켜 둔 채 날짜가 바뀌어도(앱을 밤새 띄워 둔 경우) 오늘 기준으로 다시 계산합니다.
   const today = toDateKey(useNow(60_000))
   const stats = useMemo(() => computeStats(data, fromDateKey(today)), [data, today])
+  // 두 편 이상의 꿈에 나온 낱말 (같은 일기로 다시 부르면 지난 계산을 그대로 돌려받아요)
+  const words = useMemo(() => findRecurringWords(data.dreams, { minCount: 2, limit: 30 }), [data.dreams])
 
   if (data.dreams.length === 0 && data.practice.length === 0) {
     return (
@@ -67,6 +72,10 @@ export function StatsScreen() {
       <Card testId="stats-weekly">
         <h2 className="h3">최근 {stats.weekly.length}주</h2>
         <WeeklyChart weekly={stats.weekly} />
+      </Card>
+
+      <Card testId="stats-heatmap">
+        <RecordHeatmap dreams={data.dreams} today={today} />
       </Card>
 
       {firstLucid || lastLucid ? (
@@ -117,6 +126,11 @@ export function StatsScreen() {
             ))}
           </div>
         )}
+      </Card>
+
+      <Card testId="stats-words">
+        <h2 className="h3">자주 나오는 낱말</h2>
+        <WordCloud words={words} />
       </Card>
 
       <Card testId="stats-techniques">

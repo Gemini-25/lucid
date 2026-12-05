@@ -1,22 +1,22 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
-import { IconPlus } from '../../components/icons'
-import { Badge, Button, Card, Chip, EmptyState, Screen, Segmented, Stars } from '../../components/ui'
-import { formatRelativeDate } from '../../lib/dates'
+import { IconCalendar, IconPlus } from '../../components/icons'
+import { Button, Card, EmptyState, IconButton, Screen, Segmented } from '../../components/ui'
 import { getState, useStore } from '../../lib/store'
 import { recallView, rememberView } from '../../lib/viewMemory'
-import { MOOD_EMOJI, MOOD_LABEL, type DreamEntry } from '../../lib/types'
+import { DreamCard } from './DreamCard'
 import {
+  CALENDAR_PATH,
   FROM_LIST_STATE,
-  cardSnippet,
-  cardTitle,
   dreamPath,
+  initialSearch,
   matchesTerms,
   searchTerms,
   shouldRestoreList,
 } from './journal-utils'
 import './journal.css'
 
+export { CalendarScreen } from './CalendarScreen'
 export { DreamDetailScreen } from './DreamDetailScreen'
 export { DreamEditorScreen } from './DreamEditorScreen'
 
@@ -41,34 +41,6 @@ interface ListMemory {
 }
 const LIST_MEMORY = 'journal-list'
 
-function DreamCard({ dream, onOpen }: { dream: DreamEntry; onOpen: (id: string) => void }) {
-  const snippet = cardSnippet(dream)
-  const tags = dream.tags.slice(0, 3)
-  return (
-    <Card testId="dream-card" onClick={() => onOpen(dream.id)}>
-      <span className="row-between journal-card-top">
-        <span className="small muted">{formatRelativeDate(dream.date)}</span>
-        <span className="journal-meta">
-          {dream.lucid ? <Badge variant="gold">자각몽</Badge> : null}
-          <span className="journal-mood" role="img" aria-label={`기분 ${MOOD_LABEL[dream.mood] ?? ''}`}>
-            {MOOD_EMOJI[dream.mood] ?? ''}
-          </span>
-          <Stars value={dream.vividness} />
-        </span>
-      </span>
-      <span className="h3 journal-card-title">{cardTitle(dream)}</span>
-      {snippet ? <span className="small muted journal-snippet">{snippet}</span> : null}
-      {tags.length > 0 ? (
-        <span className="row-wrap">
-          {tags.map((tag) => (
-            <Chip key={tag}>#{tag}</Chip>
-          ))}
-        </span>
-      ) : null}
-    </Card>
-  )
-}
-
 /** 꿈 일기 목록 (탭 화면, /journal) */
 export function JournalScreen() {
   const { dreams } = useStore()
@@ -85,7 +57,11 @@ export function JournalScreen() {
     const cameBack = shouldRestoreList(location.state) || (navigationType === 'POP' && saved.key === location.key)
     return cameBack ? saved : null
   })
-  const [query, setQuery] = useState(restored?.query ?? '')
+  // 통계의 '자주 나오는 낱말' 을 눌러 들어오면 그 낱말로 검색한 채 엽니다.
+  // 되살릴 상태가 있으면(이 목록으로 되돌아온 경우) 그쪽이 먼저이고, 기록이 없어 검색 칸이 보이지 않을 때는 받지 않아요.
+  const [query, setQuery] = useState(
+    () => restored?.query ?? (getState().dreams.length > 0 ? initialSearch(location.state) : null) ?? '',
+  )
   const [filter, setFilter] = useState<ListFilter>(restored?.filter ?? 'all')
   const [limit, setLimit] = useState(restored?.limit ?? PAGE_SIZE)
   const scrollTopRef = useRef(restored?.scrollTop ?? 0)
@@ -135,7 +111,15 @@ export function JournalScreen() {
   }
 
   return (
-    <Screen title="꿈 일기" testId="journal-screen">
+    <Screen
+      title="꿈 일기"
+      testId="journal-screen"
+      right={
+        <IconButton label="꿈 달력" data-testid="journal-calendar" onClick={() => navigate(CALENDAR_PATH)}>
+          <IconCalendar />
+        </IconButton>
+      }
+    >
       {dreams.length === 0 ? (
         <div className="stack" data-testid="journal-empty">
           <EmptyState
@@ -184,7 +168,7 @@ export function JournalScreen() {
             />
           </div>
           <p className="small muted" data-testid="journal-summary">
-            총 {dreams.length}개 · 자각몽 {lucidCount}개{searching ? ` · 검색 결과 ${results.length}개` : ''}
+            총 {dreams.length}편 · 자각몽 {lucidCount}회{searching ? ` · 검색 결과 ${results.length}편` : ''}
           </p>
 
           {results.length === 0 ? (
@@ -220,7 +204,7 @@ export function JournalScreen() {
               ))}
               {remaining > 0 ? (
                 <Button variant="secondary" block onClick={() => setLimit((n) => n + PAGE_SIZE)}>
-                  더 보기 ({remaining}개 남음)
+                  더 보기 ({remaining}편 남음)
                 </Button>
               ) : null}
             </div>

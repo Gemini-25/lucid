@@ -12,7 +12,7 @@ import {
 } from '../../lib/signFinder'
 import { actions, useStore } from '../../lib/store'
 import { MY_SIGNS_MAX } from '../../lib/types'
-import { FROM_SIGNS_STATE, dreamPath } from '../journal/journal-utils'
+import { dreamPath, returnByHistoryState } from '../journal/journal-utils'
 import './signs.css'
 
 /** 후보 카드 한 장에 보여 줄 예시 수 */
@@ -177,7 +177,7 @@ export function SignFinderScreen() {
   }
 
   const openDream = (example: SignExample): void => {
-    navigate(dreamPath(example.dreamId), { state: FROM_SIGNS_STATE })
+    navigate(dreamPath(example.dreamId), { state: returnByHistoryState('/more/signs') })
   }
 
   const none = noneText(result)

@@ -11,7 +11,7 @@ import { __resetStoreForTests, actions, getState } from '../../lib/store'
 import { MY_SIGNS_MAX, type DreamEntry, type Settings } from '../../lib/types'
 import { HomeScreen } from '../home/HomeScreen'
 import { DreamDetailScreen } from '../journal/DreamDetailScreen'
-import { FROM_SIGNS_STATE, cameFromSigns } from '../journal/journal-utils'
+import { returnByHistoryState, returnsByHistory } from '../journal/journal-utils'
 import { SignFinderCard } from './SignFinderCard'
 import { SignFinderScreen } from './SignFinderScreen'
 
@@ -19,6 +19,9 @@ import { SignFinderScreen } from './SignFinderScreen'
 vi.mock('../../lib/sync', () => ({
   resyncAll: vi.fn(() => Promise.resolve()),
 }))
+
+/** 찾기 화면이 예시로 꿈을 열 때 넘기는 state (꿈 달력과 함께 쓰는 '기록을 되돌려 돌아가기' 표시) */
+const FROM_SIGNS_STATE = returnByHistoryState('/more/signs')
 
 /** 2026년 12월 4일 금요일 오전 8:30 */
 const NOW = new Date(2026, 11, 4, 8, 30, 0)
@@ -546,15 +549,15 @@ describe('홈 화면 카드', () => {
 })
 
 describe('예시로 연 꿈에서 돌아오기', () => {
-  it('cameFromSigns 는 찾기 화면에서 넘긴 state 만 알아봐요', () => {
-    expect(cameFromSigns(FROM_SIGNS_STATE)).toBe(true)
-    expect(cameFromSigns({ fromSigns: true, other: 1 })).toBe(true)
-    expect(cameFromSigns(null)).toBe(false)
-    expect(cameFromSigns(undefined)).toBe(false)
-    expect(cameFromSigns('fromSigns')).toBe(false)
-    expect(cameFromSigns({})).toBe(false)
-    expect(cameFromSigns({ fromSigns: 'true' })).toBe(false)
-    expect(cameFromSigns({ fromList: true })).toBe(false)
+  it('returnsByHistory 는 찾기 화면에서 넘긴 state 만 알아봐요', () => {
+    expect(returnsByHistory(FROM_SIGNS_STATE)).toBe(true)
+    expect(returnsByHistory({ returnByHistory: true, other: 1 })).toBe(true)
+    expect(returnsByHistory(null)).toBe(false)
+    expect(returnsByHistory(undefined)).toBe(false)
+    expect(returnsByHistory('returnByHistory')).toBe(false)
+    expect(returnsByHistory({})).toBe(false)
+    expect(returnsByHistory({ returnByHistory: 'true' })).toBe(false)
+    expect(returnsByHistory({ fromList: true })).toBe(false)
   })
 
   it('예시를 누르면 그 꿈이 열리고, 뒤로 가면 찾기 화면으로 돌아와요', async () => {

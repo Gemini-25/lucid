@@ -22,8 +22,9 @@ import {
   FROM_DETAIL_STATE,
   UNTITLED,
   cameFromList,
-  cameFromSigns,
   dreamEditPath,
+  returnFallbackPath,
+  returnsByHistory,
 } from './journal-utils'
 import './journal.css'
 
@@ -47,13 +48,13 @@ export function DreamDetailScreen() {
     navigate('/journal', cameFromList(location.state) ? BACK_TO_LIST : { replace: true })
   }
   /**
-   * 뒤로 가기. '꿈 신호 찾기' 에서 예시를 눌러 들어온 꿈이라면 보던 찾기 화면으로 돌아가고,
-   * 그 밖에는 지금까지처럼 목록으로 갑니다.
+   * 뒤로 가기. 꿈 달력이나 '꿈 신호 찾기' 처럼 이 꿈을 연 화면이 기록(history) 한 칸 뒤에 남아 있으면
+   * 기록을 되돌려 보던 그 화면으로 돌아가고, 그 밖에는 지금까지처럼 목록으로 갑니다.
    */
   const goBack = (): void => {
-    if (!cameFromSigns(location.state)) backToList()
+    if (!returnsByHistory(location.state)) backToList()
     else if (window.history.length > 1) navigate(-1)
-    else navigate('/more/signs', { replace: true })
+    else navigate(returnFallbackPath(location.state), { replace: true })
   }
 
   if (!dream) {
