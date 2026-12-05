@@ -16,7 +16,7 @@ import {
   monthMatrix,
   monthSummary,
 } from '../../lib/calendar'
-import { formatDate, isDateKey, toDateKey } from '../../lib/dates'
+import { formatDate, isDateKey, toDateKey, todayKey } from '../../lib/dates'
 import { useStore } from '../../lib/store'
 import { recallView, rememberView } from '../../lib/viewMemory'
 import { DreamCard } from './DreamCard'
@@ -58,13 +58,17 @@ export function CalendarScreen() {
   const bounds = useMemo(() => monthBounds(stats, today), [stats, today])
   // 기억해 둔 값이 지금 범위를 벗어났으면(그사이 꿈을 지웠거나 날짜가 바뀐 경우) 그릴 때 바로잡습니다.
   const shownMonth = clampMonth(month, bounds, thisMonth)
+  // 고른 날짜가 보이는 달에 없거나 더는 누를 수 없는 날이면 풉니다. 이번 달에서는 그럴 때 오늘을 고른 것으로 봐요.
+  // (달을 옮길 때와 같은 규칙: 이번 달에는 늘 고른 날이 있고, 다른 달은 누르기 전까지 비어 있어요)
   const shownDay =
     selected !== null &&
     isDateKey(selected) &&
     monthKeyOf(selected) === shownMonth &&
     isDayEnabled(selected, today, stats.get(selected))
       ? selected
-      : null
+      : shownMonth === thisMonth
+        ? today
+        : null
   const rows = useMemo(() => monthMatrix(shownMonth), [shownMonth])
   const summary = useMemo(() => monthSummary(stats, shownMonth), [stats, shownMonth])
   // 저장소의 순서 그대로: 같은 날이면 나중에 적은 꿈이 먼저
@@ -112,7 +116,9 @@ export function CalendarScreen() {
     navigate(dreamPath(id), { state: returnByHistoryState(CALENDAR_PATH) })
   }
   const addDream = (date: string): void => {
-    navigate('/journal/new', { state: newDreamState(date) })
+    // '오늘' 은 누르는 순간의 날짜로 넘깁니다. 자정을 막 넘겨 화면의 '오늘' 이 아직 따라오지 못한
+    // 잠깐 동안에 눌러도, '오늘 꿈 기록하기' 가 어제 날짜로 열리지 않아요.
+    navigate('/journal/new', { state: newDreamState(date === today ? todayKey() : date) })
   }
 
   return (
@@ -209,7 +215,10 @@ export function CalendarScreen() {
         ) : (
           <>
             <h2 className="h3" aria-live="polite" data-testid="calendar-day-title">
-              {shownDay === today ? `오늘 · ${formatDate(shownDay)}` : formatDate(shownDay)}
+              {/* 올해가 아닌 날짜에는 연도를 함께 적습니다. (일기 목록의 날짜 표시와 같은 방식) */}
+              {shownDay === today
+                ? `오늘 · ${formatDate(shownDay)}`
+                : formatDate(shownDay, shownDay.slice(0, 4) !== today.slice(0, 4))}
               {dayDreams.length > 0 ? ` · 꿈 ${dayDreams.length}편` : ''}
             </h2>
             {dayDreams.length === 0 ? (

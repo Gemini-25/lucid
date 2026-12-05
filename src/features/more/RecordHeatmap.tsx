@@ -90,7 +90,9 @@ export function RecordHeatmap({ dreams, today }: { dreams: readonly DreamEntry[]
             자각몽을 꾼 날
           </span>
         </div>
-        <p className="tiny muted">한 칸이 하루, 세로 한 줄이 한 주(일~토)예요. 맨 오른쪽이 이번 주예요.</p>
+        <p className="tiny muted" data-testid="stats-heatmap-caption">
+          한 칸이 하루, 세로 한 줄이 한 주(일~토)예요. 맨 오른쪽이 이번 주예요.
+        </p>
       </div>
       <Button variant="secondary" block data-testid="stats-heatmap-open" onClick={() => navigate(CALENDAR_PATH)}>
         달력에서 보기

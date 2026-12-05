@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { collectErrors, readStored, seed } from './helpers'
+import { collectErrors, readStored, seed, useLargeFont } from './helpers'
 
 interface StoredSettings {
   mySigns: string[]
@@ -169,9 +169,7 @@ test('꿈 신호 찾기: 작은 화면과 큰 글씨에서도 넘치지 않는�
   const errors = collectErrors(page)
   await page.setViewportSize({ width: 320, height: 568 })
   await seed(page, { dreams: DREAMS, settings: { ignoredSigns: ['계단'] } })
-  await page.addInitScript(() => {
-    document.documentElement.style.fontSize = '21px'
-  })
+  await useLargeFont(page)
   await page.goto('/#/more/signs')
   await expect(page.getByTestId('sign-finder-candidate')).toHaveCount(3)
   await page.getByTestId('sign-finder-ignored-toggle').click()

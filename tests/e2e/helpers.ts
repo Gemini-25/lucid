@@ -69,3 +69,23 @@ export function collectErrors(page: Page): string[] {
   })
   return errors
 }
+
+/**
+ * 큰 글씨(루트 글자 크기 21px). 초기화 스크립트는 문서 요소가 생기기 전에 실행되므로,
+ * 문서 요소가 생길 때까지 기다렸다가 적용합니다.
+ */
+export async function useLargeFont(page: Page, px = 21): Promise<void> {
+  await page.addInitScript((size) => {
+    const apply = (): boolean => {
+      const root = document.documentElement
+      if (!root) return false
+      root.style.fontSize = `${size}px`
+      return true
+    }
+    if (apply()) return
+    const observer = new MutationObserver(() => {
+      if (apply()) observer.disconnect()
+    })
+    observer.observe(document, { childList: true })
+  }, px)
+}

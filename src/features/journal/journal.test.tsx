@@ -9,9 +9,12 @@ import { addDays, formatDate, toDateKey, todayKey } from '../../lib/dates'
 import { hapticSuccess } from '../../lib/platform'
 import { __resetStoreForTests, actions, getState } from '../../lib/store'
 import { DEFAULT_PLAN, type DreamEntry, type DreamInput, type SleepSession, type TechniqueKey } from '../../lib/types'
-import { DRAFT_KEY, readDraft } from './draft'
+import { DRAFT_DEBOUNCE_MS, DRAFT_KEY, readDraft } from './draft'
 import { DreamDetailScreen, DreamEditorScreen, JournalScreen } from './JournalScreen'
 import {
+  CALENDAR_PATH,
+  FROM_DETAIL_STATE,
+  FROM_LIST_STATE,
   SIGN_MAX_LEN,
   cardSnippet,
   cardTitle,
@@ -19,10 +22,18 @@ import {
   dreamEditPath,
   dreamPath,
   effectiveDate,
+  initialSearch,
   matchesTerms,
   mergeSigns,
   newDreamDefaults,
+  newDreamState,
   normalizeTags,
+  requestedDate,
+  returnByHistoryState,
+  returnFallbackPath,
+  returnStateAfterSave,
+  returnsByHistory,
+  searchState,
   searchTerms,
   signSuggestions,
 } from './journal-utils'
@@ -1085,3 +1096,393 @@ describe('journal-utils', () => {
     })
   })
 })
+
+/* ------------------------------ 꿈 달력 · 낱말 구름과 이어지는 부분 ------------------------------ */
+
+type Entry = string | { pathname: string; state?: unknown }
+
+/** 라우터 state 를 가진 주소로 여는 버전. 꿈 달력 자리는 표시만 해 둡니다. (달력 화면은 calendar.test.tsx 에서 확인) */
+function renderEntries(initialEntries: Entry[], initialIndex?: number, strict = false) {
+  const tree: ReactNode = (
+    <MemoryRouter initialEntries={initialEntries} initialIndex={initialIndex}>
+      <Routes>
+        <Route path="/journal" element={<JournalScreen />} />
+        <Route path="/journal/calendar" element={<div data-testid="calendar-stub" />} />
+        <Route path="/journal/new" element={<DreamEditorScreen />} />
+        <Route path="/journal/:id" element={<DreamDetailScreen />} />
+        <Route path="/journal/:id/edit" element={<DreamEditorScreen />} />
+      </Routes>
+      <ToastHost />
+      <LocationProbe />
+    </MemoryRouter>
+  )
+  return render(strict ? <StrictMode>{tree}</StrictMode> : tree)
+}
+
+/** 브라우저처럼 돌아갈 기록(history)이 있는 상황 (jsdom 의 MemoryRouter 에서는 window.history 가 늘 한 칸이에요) */
+function withHistory(): void {
+  vi.spyOn(window.history, 'length', 'get').mockReturnValue(2)
+}
+
+function daysAgo(n: number): string {
+  return toDateKey(addDays(new Date(), -n))
+}
+
+/** 임시 저장의 디바운스가 지나가기를 기다립니다. */
+function afterDebounce(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, DRAFT_DEBOUNCE_MS + 150))
+}
+
+describe('JournalScreen (낱말로 검색한 채 열기)', () => {
+  function seedThree() {
+    seedDream({ title: '바다 수영', content: '파도가 높았다' })
+    seedDream({ title: '바다 낚시', content: '배를 탔다' })
+    seedDream({ title: '학교 복도', content: '시험을 봤다' })
+  }
+
+  it('state 로 받은 낱말을 검색 칸에 넣고 그 결과를 보여 준다', () => {
+    seedThree()
+    renderEntries([{ pathname: '/journal', state: searchState('바다') }])
+    expect(screen.getByTestId('journal-search')).toHaveValue('바다')
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(2)
+    expect(screen.getByTestId('journal-summary')).toHaveTextContent('총 3편 · 자각몽 0회 · 검색 결과 2편')
+  })
+
+  it('state 가 없거나 낱말이 아니면 검색하지 않는다', () => {
+    seedThree()
+    for (const state of [undefined, null, { search: '   ' }, { search: 42 }, FROM_LIST_STATE, 'bada']) {
+      const view = renderEntries([{ pathname: '/journal', state }])
+      expect(screen.getByTestId('journal-search')).toHaveValue('')
+      expect(screen.getAllByTestId('dream-card')).toHaveLength(3)
+      view.unmount()
+    }
+  })
+
+  it('기록이 하나도 없으면 받은 낱말을 쓰지 않아서, 보이지 않는 검색어가 첫 꿈을 가리지 않는다', async () => {
+    const user = userEvent.setup()
+    renderEntries([{ pathname: '/journal', state: searchState('바다') }])
+    expect(screen.getByTestId('journal-empty')).toBeInTheDocument()
+    expect(screen.queryByTestId('journal-search')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '첫 꿈 기록하기' }))
+    await user.type(await screen.findByTestId('editor-content'), '숲속을 걸었다')
+    await user.click(screen.getByTestId('editor-save'))
+    await screen.findByTestId('dream-detail')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    expect(screen.getByTestId('journal-search')).toHaveValue('')
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
+  })
+
+  it('받은 낱말을 지운 뒤 새 기록을 쓰다 버리고 돌아와도, 지운 낱말이 되살아나지 않는다', async () => {
+    const user = userEvent.setup()
+    withHistory()
+    seedThree()
+    renderEntries([{ pathname: '/journal', state: searchState('바다') }])
+    await user.clear(screen.getByTestId('journal-search'))
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(3)
+
+    await user.click(screen.getByTestId('journal-add'))
+    await user.type(await screen.findByTestId('editor-content'), '쓰다 만 꿈')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    await user.click(within(screen.getByTestId('confirm-dialog')).getByRole('button', { name: '버리기' }))
+
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    expect(screen.getByTestId('journal-search')).toHaveValue('')
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(3)
+  })
+
+  it('받은 낱말을 다른 검색어로 바꾼 뒤 다른 화면에 다녀오면, 바꾼 검색어가 남아 있다', async () => {
+    const user = userEvent.setup()
+    withHistory()
+    seedThree()
+    renderEntries([{ pathname: '/journal', state: searchState('바다') }])
+    await user.clear(screen.getByTestId('journal-search'))
+    await user.type(screen.getByTestId('journal-search'), '학교')
+
+    await user.click(screen.getByTestId('journal-add'))
+    await screen.findByTestId('dream-editor')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    expect(screen.getByTestId('journal-search')).toHaveValue('학교')
+    expect(screen.getAllByTestId('dream-card')).toHaveLength(1)
+
+    // 꿈을 열어 보고 돌아와도 마찬가지
+    await user.click(screen.getByTestId('dream-card'))
+    await screen.findByTestId('dream-detail')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    expect(screen.getByTestId('journal-search')).toHaveValue('학교')
+  })
+
+  it("머리줄에 '꿈 달력' 버튼이 있고, 누르면 달력으로 간다", async () => {
+    const user = userEvent.setup()
+    seedThree()
+    renderEntries(['/journal'])
+    await user.click(screen.getByRole('button', { name: '꿈 달력' }))
+    expect(await screen.findByTestId('calendar-stub')).toBeInTheDocument()
+    expect(path()).toBe(CALENDAR_PATH)
+  })
+})
+
+describe('DreamEditorScreen (달력에서 고른 날짜로 새 기록)', () => {
+  function redatedNotice(date: string): string {
+    return `쓰다 만 기록을 불러와서, 날짜를 고른 날(${formatDate(date, date.slice(0, 4) !== todayKey().slice(0, 4))})로 맞췄어요.`
+  }
+
+  it('고른 날짜로 시작하고, 아무것도 쓰지 않았으면 묻지 않고 나가며 임시 저장도 남기지 않는다', async () => {
+    const user = userEvent.setup()
+    const wanted = daysAgo(3)
+    const view = renderEntries(['/journal', { pathname: '/journal/new', state: newDreamState(wanted) }], 1)
+    expect(screen.getByTestId('editor-date')).toHaveValue(wanted)
+    expect(screen.getByTestId('editor-date')).toHaveAttribute('max', todayKey())
+    expect(screen.queryByTestId('editor-draft-notice')).not.toBeInTheDocument()
+    expect(screen.getByTestId('editor-save')).toBeDisabled()
+    await afterDebounce()
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    view.unmount()
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it('오늘보다 뒤이거나 날짜가 아닌 값은 받지 않고 오늘로 시작한다', () => {
+    for (const date of [daysAgo(-1), '2026-13-40', 'calendar', 20261201, null]) {
+      const view = renderEntries([{ pathname: '/journal/new', state: { ...newDreamState('x'), date } }])
+      expect(screen.getByTestId('editor-date')).toHaveValue(todayKey())
+      view.unmount()
+      expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    }
+  })
+
+  it('고른 날짜로 쓰다가 떠나면, 그 날짜로 임시 저장한다', async () => {
+    const user = userEvent.setup()
+    const wanted = daysAgo(2)
+    const view = renderEntries([{ pathname: '/journal/new', state: newDreamState(wanted) }])
+    await user.type(screen.getByTestId('editor-content'), '그날 밤의 꿈')
+    view.unmount()
+    expect(readStoredDraft()).toMatchObject({ date: wanted, content: '그날 밤의 꿈' })
+
+    // 같은 날을 다시 골라 들어오면 평소처럼 이어 쓴다
+    renderEntries([{ pathname: '/journal/new', state: newDreamState(wanted) }])
+    expect(screen.getByTestId('editor-date')).toHaveValue(wanted)
+    expect(screen.getByTestId('editor-content')).toHaveValue('그날 밤의 꿈')
+    expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent('날짜로 쓰다 만 기록을 불러왔어요.')
+    expect(screen.getByTestId('editor-draft-notice')).not.toHaveTextContent('맞췄어요')
+  })
+
+  it('쓰다 만 기록이 있으면 글은 그대로 두고 날짜만 고른 날로 맞추고, 그렇게 했다고 알려 준다', async () => {
+    const user = userEvent.setup()
+    const wanted = daysAgo(3)
+    const stored = JSON.stringify({ date: todayKey(), title: '쓰다 만 제목', content: '쓰다 만 꿈', lucid: true })
+    localStorage.setItem(DRAFT_KEY, stored)
+    const view = renderEntries(['/journal', { pathname: '/journal/new', state: newDreamState(wanted) }], 1)
+
+    expect(screen.getByTestId('editor-date')).toHaveValue(wanted)
+    expect(screen.getByTestId('editor-title')).toHaveValue('쓰다 만 제목')
+    expect(screen.getByTestId('editor-content')).toHaveValue('쓰다 만 꿈')
+    expect(screen.getByTestId('editor-lucid')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent(redatedNotice(wanted))
+    expect(screen.getByTestId('editor-save')).toBeEnabled()
+
+    // 손대지 않은 동안에는 저장해 둔 것(원래 날짜)을 바꾸지 않는다
+    await afterDebounce()
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(stored)
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'))
+    })
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(stored)
+
+    // 그대로 나가면 묻지 않고, 임시 저장도 원래 날짜 그대로 남는다
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.queryByTestId('confirm-dialog')).not.toBeInTheDocument()
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    view.unmount()
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(stored)
+
+    // 날짜를 고르지 않고 다시 열면 원래 날짜(오늘)의 쓰다 만 기록이다
+    renderEntries(['/journal/new'])
+    expect(screen.getByTestId('editor-date')).toHaveValue(todayKey())
+    expect(screen.getByTestId('editor-content')).toHaveValue('쓰다 만 꿈')
+    expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent('쓰다 만 기록을 불러왔어요.')
+  })
+
+  it('날짜를 맞춘 쓰다 만 기록을 이어 쓰면, 그때부터는 고른 날짜로 임시 저장한다', async () => {
+    const user = userEvent.setup()
+    const wanted = daysAgo(3)
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ date: todayKey(), content: '쓰다 만 꿈' }))
+    renderEntries(['/journal', { pathname: '/journal/new', state: newDreamState(wanted) }], 1)
+    await user.type(screen.getByTestId('editor-content'), ' 이어서')
+    await waitFor(() => expect(readStoredDraft()).toMatchObject({ date: wanted, content: '쓰다 만 꿈 이어서' }), {
+      timeout: 3000,
+    })
+
+    // 고친 다음에는 나갈 때 묻는다
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(screen.getByTestId('confirm-dialog')).toBeInTheDocument()
+    await user.click(within(screen.getByTestId('confirm-dialog')).getByRole('button', { name: '취소' }))
+
+    await user.click(screen.getByTestId('editor-save'))
+    await screen.findByTestId('dream-detail')
+    expect(getState().dreams).toHaveLength(1)
+    expect(getState().dreams[0]).toMatchObject({ date: wanted, content: '쓰다 만 꿈 이어서' })
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it('날짜를 맞춘 쓰다 만 기록을 손대지 않고 바로 저장해도, 고른 날짜로 기록되고 임시 저장은 지워진다', async () => {
+    const user = userEvent.setup()
+    const wanted = daysAgo(1)
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ date: todayKey(), content: '쓰다 만 꿈' }))
+    const view = renderEntries([{ pathname: '/journal/new', state: newDreamState(wanted) }])
+    expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent(redatedNotice(wanted))
+    await user.click(screen.getByTestId('editor-save'))
+
+    await screen.findByTestId('dream-detail')
+    expect(getState().dreams).toHaveLength(1)
+    expect(getState().dreams[0]).toMatchObject({ date: wanted, content: '쓰다 만 꿈' })
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    view.unmount()
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it("날짜를 맞춘 쓰다 만 기록에서 '새로 쓰기' 를 누르면, 고른 날짜의 빈 기록으로 시작한다", async () => {
+    const user = userEvent.setup()
+    const wanted = daysAgo(3)
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ date: todayKey(), content: '쓰다 만 꿈' }))
+    const view = renderEntries([{ pathname: '/journal/new', state: newDreamState(wanted) }])
+    await user.click(screen.getByTestId('editor-draft-reset'))
+    await user.click(within(screen.getByTestId('confirm-dialog')).getByRole('button', { name: '버리기' }))
+
+    expect(screen.getByTestId('editor-content')).toHaveValue('')
+    expect(screen.getByTestId('editor-date')).toHaveValue(wanted)
+    expect(screen.queryByTestId('editor-draft-notice')).not.toBeInTheDocument()
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    view.unmount()
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it('날짜만 바꿔 둔(글이 없는) 임시 저장은 불러올 것이 없으므로, 고른 날짜의 빈 기록으로 시작한다', () => {
+    const wanted = daysAgo(3)
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ date: daysAgo(1) }))
+    renderEntries([{ pathname: '/journal/new', state: newDreamState(wanted) }])
+    expect(screen.getByTestId('editor-date')).toHaveValue(wanted)
+    expect(screen.queryByTestId('editor-draft-notice')).not.toBeInTheDocument()
+    expect(screen.getByTestId('editor-save')).toBeDisabled()
+  })
+
+  it('StrictMode 에서도 날짜를 맞춘 쓰다 만 기록을 손대지 않으면 그대로 둔다', async () => {
+    const wanted = daysAgo(2)
+    const stored = JSON.stringify({ date: todayKey(), content: '쓰다 만 꿈' })
+    localStorage.setItem(DRAFT_KEY, stored)
+    const view = renderEntries([{ pathname: '/journal/new', state: newDreamState(wanted) }], undefined, true)
+    expect(screen.getByTestId('editor-date')).toHaveValue(wanted)
+    expect(screen.getByTestId('editor-draft-notice')).toHaveTextContent(redatedNotice(wanted))
+    await afterDebounce()
+    view.unmount()
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(stored)
+  })
+
+  it('저장한 뒤 상세의 뒤로는 목록이 아니라 달력으로 돌아간다 (돌아갈 기록이 있으면 한 칸 뒤로)', async () => {
+    const user = userEvent.setup()
+    const wanted = daysAgo(1)
+    // 돌아갈 기록이 없을 때: 달력 주소로 바꿔 넣는다
+    const first = renderEntries([{ pathname: '/journal/new', state: newDreamState(wanted) }])
+    await user.type(screen.getByTestId('editor-content'), '첫 번째 꿈')
+    await user.click(screen.getByTestId('editor-save'))
+    await screen.findByTestId('dream-detail')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByTestId('calendar-stub')).toBeInTheDocument()
+    expect(path()).toBe(CALENDAR_PATH)
+    first.unmount()
+
+    // 돌아갈 기록이 있을 때: 한 칸 뒤(달력)로
+    withHistory()
+    renderEntries(['/journal', CALENDAR_PATH, { pathname: '/journal/new', state: newDreamState(wanted) }], 2)
+    await user.type(screen.getByTestId('editor-content'), '두 번째 꿈')
+    await user.click(screen.getByTestId('editor-save'))
+    await screen.findByTestId('dream-detail')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByTestId('calendar-stub')).toBeInTheDocument()
+    expect(getState().dreams.map((d) => d.date)).toEqual([wanted, wanted])
+  })
+
+  it('날짜를 고르지 않고 연 새 기록은 예전처럼 저장 뒤 목록으로 돌아간다', async () => {
+    const user = userEvent.setup()
+    renderEntries(['/journal/new'])
+    await user.type(screen.getByTestId('editor-content'), '오늘의 꿈')
+    await user.click(screen.getByTestId('editor-save'))
+    await screen.findByTestId('dream-detail')
+    await user.click(screen.getByRole('button', { name: '뒤로' }))
+    expect(await screen.findByTestId('journal-screen')).toBeInTheDocument()
+    expect(path()).toBe('/journal')
+  })
+
+  it('수정 화면은 넘어온 날짜를 쓰지 않는다', () => {
+    const dream = seedDream({ title: '원래', content: '내용', date: daysAgo(5) })
+    renderEntries([{ pathname: dreamEditPath(dream.id), state: newDreamState(daysAgo(1)) }])
+    expect(screen.getByTestId('editor-date')).toHaveValue(daysAgo(5))
+  })
+})
+
+describe('journal-utils (돌아가는 길 표시, 고른 날짜, 넘겨받은 검색어)', () => {
+  it('returnByHistoryState / returnsByHistory: 연 화면이 기록 한 칸 뒤에 남아 있다는 표시', () => {
+    expect(returnByHistoryState('/more/signs')).toEqual({ returnByHistory: true, opener: '/more/signs' })
+    expect(returnsByHistory(returnByHistoryState('/more/signs'))).toBe(true)
+    expect(returnsByHistory(newDreamState('2026-12-01'))).toBe(true)
+    for (const state of [undefined, null, 'returnByHistory', 1, {}, { returnByHistory: 'true' }, FROM_LIST_STATE, FROM_DETAIL_STATE]) {
+      expect(returnsByHistory(state)).toBe(false)
+    }
+  })
+
+  it('returnFallbackPath: 앱 안의 경로만 받아들이고, 아니면 꿈 일기 목록', () => {
+    expect(returnFallbackPath(returnByHistoryState('/more/signs'))).toBe('/more/signs')
+    expect(returnFallbackPath(returnByHistoryState(CALENDAR_PATH))).toBe('/journal/calendar')
+    for (const opener of ['', 'more/signs', '//evil.example', 'https://evil.example', 'javascript:alert(1)', 42, null]) {
+      expect(returnFallbackPath({ returnByHistory: true, opener })).toBe('/journal')
+    }
+    expect(returnFallbackPath(undefined)).toBe('/journal')
+    expect(returnFallbackPath('/more/signs')).toBe('/journal')
+  })
+
+  it('returnStateAfterSave: 표시만 이어 주고 고른 날짜는 넘기지 않는다', () => {
+    expect(returnStateAfterSave(newDreamState('2026-12-01'))).toEqual({ returnByHistory: true, opener: CALENDAR_PATH })
+    expect(returnStateAfterSave(returnByHistoryState('//evil.example'))).toEqual({ returnByHistory: true, opener: '/journal' })
+    expect(returnStateAfterSave(undefined)).toBeUndefined()
+    expect(returnStateAfterSave({ date: '2026-12-01' })).toBeUndefined()
+    expect(returnStateAfterSave(FROM_LIST_STATE)).toBeUndefined()
+  })
+
+  it('newDreamState / requestedDate: 오늘이거나 지난 날짜만 받아들인다', () => {
+    expect(newDreamState('2026-12-01')).toEqual({ date: '2026-12-01', returnByHistory: true, opener: CALENDAR_PATH })
+    expect(requestedDate(newDreamState('2026-12-01'), '2026-12-05')).toBe('2026-12-01')
+    expect(requestedDate({ date: '2026-12-05' }, '2026-12-05')).toBe('2026-12-05')
+    expect(requestedDate({ date: '2026-12-06' }, '2026-12-05')).toBeNull()
+    expect(requestedDate({ date: '2025-02-28' }, '2026-12-05')).toBe('2025-02-28')
+    for (const date of ['2026-02-30', '2026-13-01', '2026-1-1', 'calendar', '', 20261201, null, undefined, {}]) {
+      expect(requestedDate({ date }, '2026-12-05')).toBeNull()
+    }
+    for (const state of [undefined, null, '2026-12-01', 5, FROM_LIST_STATE]) {
+      expect(requestedDate(state, '2026-12-05')).toBeNull()
+    }
+    // 기준일을 주지 않으면 오늘
+    expect(requestedDate({ date: todayKey() })).toBe(todayKey())
+    expect(requestedDate({ date: daysAgo(-1) })).toBeNull()
+  })
+
+  it('searchState / initialSearch: 낱말을 다듬어 받고, 낱말이 아니면 null', () => {
+    expect(searchState('바다')).toEqual({ search: '바다' })
+    expect(initialSearch(searchState('바다'))).toBe('바다')
+    expect(initialSearch({ search: '  바다  ' })).toBe('바다')
+    expect(initialSearch({ search: '가'.repeat(80) })).toBe('가'.repeat(50))
+    expect(initialSearch({ search: `${'가'.repeat(49)} 나` })).toBe('가'.repeat(49))
+    for (const search of ['', '   ', '\n', 42, null, undefined, ['바다'], {}]) {
+      expect(initialSearch({ search })).toBeNull()
+    }
+    for (const state of [undefined, null, '바다', 3, FROM_LIST_STATE, { restoreList: true }]) {
+      expect(initialSearch(state)).toBeNull()
+    }
+  })
+})
+

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
-import { collectErrors, seed, type SeedData } from './helpers'
+import { collectErrors, seed, useLargeFont, type SeedData } from './helpers'
 
 /**
  * 모든 화면을 빈 데이터 / 채워진 데이터로 열어 보고
@@ -81,6 +81,7 @@ const active = {
 const ROUTES = [
   '/',
   '/journal',
+  '/journal/calendar',
   '/journal/new',
   '/journal/d0',
   '/journal/d1',
@@ -154,10 +155,8 @@ test('작은 화면(320px)과 큰 글씨에서도 넘치지 않는다', async ({
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 320, height: 568 })
   await seed(page, full)
-  await page.addInitScript(() => {
-    document.documentElement.style.fontSize = '21px'
-  })
-  for (const route of ['/', '/journal', '/journal/d1', '/journal/new', '/practice', '/sleep', '/more/stats', '/more/settings', '/more/guide', '/more/guide/mild']) {
+  await useLargeFont(page)
+  for (const route of ['/', '/journal', '/journal/calendar', '/journal/d1', '/journal/new', '/practice', '/sleep', '/more/stats', '/more/settings', '/more/guide', '/more/guide/mild']) {
     await check(page, route, 'small')
   }
 })
